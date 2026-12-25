@@ -1,58 +1,55 @@
 Fiche synthèse — App web de gestion de cabinet dentaire (MVP 10 semaines)
+Fiche synthèse — SmileDesk (MVP 7 jours)
 
-Fonctionnalités (1 ligne chacune)
+Fonctionnalités MVP (5 max, 1 ligne chacune)
 
-· Authentification & rôles : comptes Admin / Dentiste / Secrétaire avec permissions par objet.
-· Patients : CRUD, recherche, fiche administrative et antécédents.
-· Agenda & rendez-vous : création, statuts, contrôle de non-chevauchement par praticien.
-· Dossier clinique : consultations datées, diagnostic, plan de traitement.
-· Actes : catalogue tarifaire (code, libellé, prix, durée) + actes réalisés par consultation.
-· Devis : lignes par acte, statut (brouillon/envoyé/accepté/refusé), conversion en facture.
-· Factures & paiements : facture par patient, paiements partiels, statut automatique.
-· Documents : upload radios/documents (JPEG/PNG/PDF), accès protégé par authentification.
-· Tableau de bord : indicateurs simples (RDV du jour, impayés, activité).
-· Journal d'audit : traçabilité des accès/modifications sensibles.
+1. Auth + rôles : connexion Django, groupes Dentiste / Secretaire / Admin, permissions par vue.
+2. Patients : CRUD fiche patient (identité, téléphone, notes).
+3. Rendez-vous : création/consultation par dentiste et patient, statut simple.
+4. Dossier / actes simple : un dossier clinique par patient, actes réalisés liés au catalogue Acte.
+5. Facture simple : facture liée au patient, paiements en DecimalField, pas de devis multi-lignes.
 
-Problèmes clés (gravité 1-5)
+Plus tard : devis, rappels SMS, statistiques, API mobile, multi-cabinets, HTMX/SPA.
 
-· Synchronisation offline & conflits (5) : risque de RDV dupliqués ou dossiers écrasés.
-· Coupure pendant une écriture (5) : perte de saisie (motif, note, paiement).
-· Fichiers radios exposés (5) : fuite de données de santé, non-conformité.
-· Auth/RBAC à construire si FastAPI+SPA (4) : retards et failles probables.
-· Conformité ANPDP (4) : déclaration/autorisation obligatoire pour données de santé.
-· HTTP sans TLS (4) : PWA non installable, données en clair.
-· SQLite + écritures concurrentes (3) : erreurs "database is locked".
-· Montants en float (3) : erreurs d'arrondi comptable.
-· DICOM/imagerie lourde (3) : complexité hors périmètre MVP.
-· Coordination binôme (3) : risque de retard d'intégration.
+Problèmes clés
+
+Problème Gravité
+Périmètre qui déborde (ajout devis/stats/API en semaine 1) 5
+Choix FastAPI/SPA → auth, admin, migrations à assembler 5
+Fichiers dans MEDIA_ROOT sans sauvegarde 4
+Vues non protégées par @permission_required 4
+PWA offline (IndexedDB + Background Sync) à écrire/déboguer 4
+SQLite + écritures concurrentes (SQLITE_BUSY) 3
+Render free : endormissement 15 min + cold start 30–60 s 3
+Pas de chiffrement au repos sur SQLite 3
 
 Solutions retenues
 
 · Architecture : monolithe Django + HTMX + PWA légère (1 dépôt, 1 déploiement).
-· Base : PostgreSQL en production, SQLite en dev/démo.
-· Auth : Django auth + groupes/permissions + filtrage des querysets par rôle.
-· Fichiers : stockage local hors web root, servis via vue authentifiée, métadonnées en base, hash SHA-256.
-· Offline : service worker + cache lecture + file d'écriture pour RDV/notes (pas de facturation offline).
-· Déploiement : serveur local au cabinet en production (indépendant d'Internet) ; VPS algérien pour démo/secours.
-· Sauvegardes : pg_dump + restic chiffré, restauration testée.
-· Modèle : montants en DECIMAL(10,2), snapshot des prix, statuts normalisés, suppression logique.
-· Périmètre : pas de DICOM, pas de portail patient, pas de multi-cabinet.
+· Stack : Django 5 + SQLite (WAL) + templates Django + admin natif — auth, rôles, migrations et CRUD fournis gratuitement (mise en place ~0,5–1 jour).
+· Architecture : monolithe Django rendu serveur (pas de SPA, pas d'API séparée).
+· Modèle : 8 entités (Utilisateur, Patient, RendezVous, Acte, DossierClinique, Facture, Paiement, + Devis prévu mais sans UI), montants en Decimal(10,2).
+· Auth : auth.User + Profil.role + Group/Permission + @permission_required sur chaque vue.
+· Fichiers : FileField + MEDIA_ROOT local + sauvegarde USB quotidienne de db.sqlite3 et MEDIA_ROOT.
+· Déploiement : local LAN (runserver 0.0.0.0:8000) en priorité ; Render free si URL publique exigée (accepter cold start + base PostgreSQL gratuite qui expire à 30 j).
+· Coupures : PWA + file IndexedDB + Background Sync sur 2 formulaires seulement (rendez-vous, paiement) ; fallback bouton « Réessayer » sur Safari/iOS.
 
-Contradictions / non vérifié
+Contradictions / points non vérifiés
 
-· Résidence des données vs sauvegarde Europe : production en Algérie + copie chiffrée en Europe recommandée par Symloop, mais transfert transfrontalier potentiellement soumis à autorisation ANPDP — à valider juridiquement.
-· ANPDP : déclaration ou autorisation ? Déclaration générale vs autorisation pour données de santé — texte exact à vérifier auprès de l'ANPDP.
-· SQLite en production : acceptable pour 1-3 utilisateurs selon certaines sources, déconseillé dès qu'il y a plusieurs écrivains selon d'autres.
-· « Données de santé obligatoirement en Algérie » : provient d'un README étudiant, pas du texte officiel.
-· PWA = hors ligne : simplification ; le service worker exige HTTPS et la synchro doit être conçue explicitement.
-· Sources commerciales (Symloop) : chiffres de coût/sécurité indicatifs et marketing.
+· « Django trop lourd » vs « Django = MVP le plus rapide » : lourd en fonctionnalités non utilisées, mais avantage décisif dès qu'il faut auth+rôles+admin en 7 jours. Point non vérifié : temps réel de familiarisation des 2 étudiants avec Django (0,5 j → 1,5–2 j s'ils partent de zéro).
+· SQLite « tient après coupure de courant » vs « un seul écrivain » : vrai sur la durabilité ACID, limitant sur la concurrence en écriture. Profil de charge réel du cabinet non mesuré.
+· Render « gratuit permanent » vs PostgreSQL free qui expire à 30 j : le compute reste gratuit, la base non. Point non vérifié : si le projet doit rester en ligne > 1 mois.
+· PWA offline « partout » vs Background Sync non supporté sur Safari/iOS : parc de navigateurs du cabinet non connu.
+· « 1 semaine » vs « Django Time-to-MVP 1–2 semaines » : le délai de 7 jours n'est tenable que si le périmètre reste strictement à 5 fonctionnalités et sans personnalisation lourde de AUTH_USER_MODEL.
 
 Sources les plus fiables
 
 1. Loi 18-07 / 25-11 & ANPDP (CMS Expert Guide) : https://cms.law/en/int/expert-guides/cms-expert-guide-to-data-protection-and-cyber-security-laws/algeria2
-2. Django vs FastAPI (auth, admin, ORM) : https://www.stanza.dev/compare/django-vs-fastapi
-3. SQLite vs PostgreSQL (concurrence, ops) : https://www.hivenet.com/post/sqlite-vs-postgresql
-4. Offline-first & conflits (service worker, IndexedDB, file) : https://github.com/plurano/sveltesentio/blob/main/docs/compose/offline-first.md
-5. django-pwa (HTTPS, manifeste, service worker) : https://github.com/silviolleite/django-pwa
-6. Offline-first santé à distance (Zenodo) : https://zenodo.org/records/15486778
-7. Hébergement Algérie/Europe & sauvegardes (Symloop — source commerciale, à recouper) : https://symloop.com/fr/blog/heberger-application-algerie-ou-europe-2027-ou-mettre-serveurs-et-donnees-latence-paiement-sauvegardes-reprise-montage-mixte/
+1. Django docs — auth, admin, permissions, migrations : https://docs.djangoproject.com/en/stable/topics/auth/ , https://docs.djangoproject.com/en/stable/ref/contrib/admin/ , https://docs.djangoproject.com/en/stable/topics/migrations/
+2. Django docs — file uploads / MEDIA_ROOT : https://docs.djangoproject.com/en/stable/topics/http/file-uploads/
+3. SQLite — WAL et concurrence : https://www.sqlite.org/wal.html , https://www.sqlite.org/atomiccommit.html
+4. Render free tier (limites, endormissement, PostgreSQL 30 j) : https://render.com/docs/free
+5. PythonAnywhere free tier (whitelist, disque, ASGI) : https://help.pythonanywhere.com/pages/FreeAccountLimits/
+6. MDN — PWA, Service Worker, IndexedDB, Background Sync : https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps , https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API , https://developer.mozilla.org/en-US/docs/Web/API/Background_Synchronization_API
+
+Les URL ci-dessus sont les sources primaires à citer ; les numéros de ligne du rapport initial renvoient aux mêmes documents.
