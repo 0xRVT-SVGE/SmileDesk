@@ -1,52 +1,70 @@
-Fiche synthèse — SmileDesk (MVP 7 jours)
+Fiche synthèse — SmileDesk (binôme 2 étudiants, 7 jours, IA)
 
-Fonctionnalités MVP (5 max, 1 ligne chacune)
+Fonctionnalités MVP — 5 blocs stricts (1 ligne chacune)
 
-1. Auth + rôles : connexion Django, groupes Dentiste / Secretaire / Admin, permissions par vue.
-2. Patients : CRUD fiche patient (identité, téléphone, notes).
-3. Rendez-vous : création/consultation par dentiste et patient, statut simple.
-4. Dossier / actes simple : un dossier clinique par patient, actes réalisés liés au catalogue Acte.
-5. Facture simple : facture liée au patient, paiements en DecimalField, pas de devis multi-lignes.
+# Fonctionnalité Contenu
+1 Auth & rôles Django Auth, groupes Admin / Dentiste / Secrétaire, permissions par vue + filtrage queryset par rôle
+2 Patients CRUD, recherche, fiche administrative, antécédents
+3 Rendez-vous CRUD, statuts, contrôle de non-chevauchement par praticien
+4 Dossier clinique + actes Consultations datées, diagnostic, plan ; catalogue d'actes (code, libellé, prix, durée) + actes réalisés
+5 Facturation + paiements Facture avec lignes d'actes, paiements partiels, statut auto ; prix historique figé dans LigneFacture
 
-Plus tard : devis, rappels SMS, statistiques, API mobile, multi-cabinets, HTMX/SPA.
+Plus tard (hors 7 j) : devis, documents/radios, PWA/offline, tableau de bord, journal d'audit, DICOM, portail patient, multi-cabinet.
 
-Problèmes clés
+Problèmes clés (gravité 1–5)
 
-Problème Gravité
-Périmètre qui déborde (ajout devis/stats/API en semaine 1) 5
-Choix FastAPI/SPA → auth, admin, migrations à assembler 5
-Fichiers dans MEDIA_ROOT sans sauvegarde 4
-Vues non protégées par @permission_required 4
-PWA offline (IndexedDB + Background Sync) à écrire/déboguer 4
-SQLite + écritures concurrentes (SQLITE_BUSY) 3
-Render free : endormissement 15 min + cold start 30–60 s 3
-Pas de chiffrement au repos sur SQLite 3
+Problème Gravité Traitement 7 j
+Débordement du périmètre (5 blocs + options) 5 Arbitrage strict : 5 blocs, rien d'autre
+Synchronisation offline & conflits 5 Écartée : serveur = source unique de vérité, bouton « Réessayer »
+Coupure pendant une écriture 5 Confirmation après chaque opération + formulaire conservé en cas d'erreur
+Fuite de données de santé 5 Auth + permissions par objet + filtrage queryset
+Concurrence SQLite (database is locked) 4 Évité : PostgreSQL dès J1
+Auth/RBAC à construire si FastAPI+SPA 4 Évité : Django Auth + Groups natifs
+Conformité ANPDP (loi 18-07 modifiée par 25-11) 4 Vérification juridique en parallèle, hors code
+HTTP sans TLS sur LAN 4 HTTPS y compris sur LAN (identifiants + données santé)
+Montants en float 3 DECIMAL(10,2) + snapshot prix dans LigneFacture
+Coordination binôme 3 1 dépôt, PR courtes, merge quotidien
 
 Solutions retenues
 
-· Stack : Django 5 + SQLite (WAL) + templates Django + admin natif — auth, rôles, migrations et CRUD fournis gratuitement (mise en place ~0,5–1 jour).
-· Architecture : monolithe Django rendu serveur (pas de SPA, pas d'API séparée).
-· Modèle : 8 entités (Utilisateur, Patient, RendezVous, Acte, DossierClinique, Facture, Paiement, + Devis prévu mais sans UI), montants en Decimal(10,2).
-· Auth : auth.User + Profil.role + Group/Permission + @permission_required sur chaque vue.
-· Fichiers : FileField + MEDIA_ROOT local + sauvegarde USB quotidienne de db.sqlite3 et MEDIA_ROOT.
-· Déploiement : local LAN (runserver 0.0.0.0:8000) en priorité ; Render free si URL publique exigée (accepter cold start + base PostgreSQL gratuite qui expire à 30 j).
-· Coupures : PWA + file IndexedDB + Background Sync sur 2 formulaires seulement (rendez-vous, paiement) ; fallback bouton « Réessayer » sur Safari/iOS.
+· Framework : Django 5.2 LTS (support sécurité jusqu'à avril 2028) — auth, admin, migrations, ORM fournis.
+· Base de données : PostgreSQL dès J1, en dev comme en prod — évite toute migration en cours de projet et répond au choix du professeur.
+· Frontend : Django Templates + Bootstrap 5 ; HTMX uniquement si le MVP est fini.
+· Authentification : Django Auth + Group/Permission + @permission_required et filtrage des querysets par rôle (un dentiste ne voit que ses patients/dossiers).
+· Modèle (9 entités) : User, Patient, RendezVous, Consultation, Acte, ActeRealise, Facture, LigneFacture, Paiement. LigneFacture conserve le prix historique de l'acte ; DECIMAL(10,2) partout ; suppression logique.
+· Fichiers : hors MVP. Règles notées pour plus tard : stockage hors web root, vue authentifiée, hash SHA-256, validation type/taille.
+· Offline / PWA : hors MVP. Fallback : confirmation après opération, formulaire conservé en cas d'erreur, bouton « Réessayer ».
+· Déploiement : serveur local au cabinet derrière HTTPS (LAN) ; Render/PythonAnywhere free seulement si URL publique exigée.
+· Sauvegardes : pg_dump quotidien + copie externe chiffrée ; restauration testée au J7.
+
+Plan 7 jours (rappel)
+
+Jour Travail
+J1 Django 5.2 + PostgreSQL + modèles + migrations + auth/rôles
+J2 Patients
+J3 Rendez-vous
+J4 Dossiers cliniques + actes
+J5 Facturation + paiements
+J6 Interface, permissions par objet, intégration, tests
+J7 Corrections, test de restauration, déploiement, démo
 
 Contradictions / points non vérifiés
 
-· « Django trop lourd » vs « Django = MVP le plus rapide » : lourd en fonctionnalités non utilisées, mais avantage décisif dès qu'il faut auth+rôles+admin en 7 jours. Point non vérifié : temps réel de familiarisation des 2 étudiants avec Django (0,5 j → 1,5–2 j s'ils partent de zéro).
-· SQLite « tient après coupure de courant » vs « un seul écrivain » : vrai sur la durabilité ACID, limitant sur la concurrence en écriture. Profil de charge réel du cabinet non mesuré.
-· Render « gratuit permanent » vs PostgreSQL free qui expire à 30 j : le compute reste gratuit, la base non. Point non vérifié : si le projet doit rester en ligne > 1 mois.
-· PWA offline « partout » vs Background Sync non supporté sur Safari/iOS : parc de navigateurs du cabinet non connu.
-· « 1 semaine » vs « Django Time-to-MVP 1–2 semaines » : le délai de 7 jours n'est tenable que si le périmètre reste strictement à 5 fonctionnalités et sans personnalisation lourde de AUTH_USER_MODEL.
+· ANPDP : déclaration ou autorisation pour données de santé ? Texte exact à vérifier auprès de l'ANPDP.
+· Résidence des données vs sauvegarde Europe : production Algérie + copie chiffrée Europe possiblement soumise à autorisation ANPDP — à valider juridiquement.
+· « Données de santé obligatoirement en Algérie » : issu d'un README étudiant, pas du texte officiel.
+· SQLite WAL « acceptable pour 1–3 utilisateurs » : rejeté — WAL ne lève pas la limite d'une seule écriture simultanée et ne fonctionne pas sur FS réseau ; le professeur l'a explicitement déconseillé.
+· PWA = hors ligne : simplification — le service worker exige HTTPS et la synchro doit être conçue explicitement.
+· Sources commerciales (Symloop) : chiffres indicatifs, à recouper.
 
 Sources les plus fiables
 
-1. Django docs — auth, admin, permissions, migrations : https://docs.djangoproject.com/en/stable/topics/auth/ , https://docs.djangoproject.com/en/stable/ref/contrib/admin/ , https://docs.djangoproject.com/en/stable/topics/migrations/
-2. Django docs — file uploads / MEDIA_ROOT : https://docs.djangoproject.com/en/stable/topics/http/file-uploads/
-3. SQLite — WAL et concurrence : https://www.sqlite.org/wal.html , https://www.sqlite.org/atomiccommit.html
-4. Render free tier (limites, endormissement, PostgreSQL 30 j) : https://render.com/docs/free
-5. PythonAnywhere free tier (whitelist, disque, ASGI) : https://help.pythonanywhere.com/pages/FreeAccountLimits/
-6. MDN — PWA, Service Worker, IndexedDB, Background Sync : https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps , https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API , https://developer.mozilla.org/en-US/docs/Web/API/Background_Synchronization_API
+1. Loi 18-07 / 25-11 & ANPDP (CMS Expert Guide) : https://cms.law/en/int/expert-guides/cms-expert-guide-to-data-protection-and-cyber-security-laws/algeria2
+2. Django docs — auth, admin, permissions, migrations : https://docs.djangoproject.com/en/stable/topics/auth/
+3. Django — versions supportées (5.2 LTS) : https://www.djangoproject.com/download/
+4. Django vs FastAPI : https://www.stanza.dev/compare/django-vs-fastapi
+5. SQLite — WAL et concurrence : https://www.sqlite.org/wal.html
+6. PostgreSQL — concurrence MVCC : https://www.postgresql.org/docs/current/mvcc.html
+7. django-pwa (HTTPS, service worker) : https://github.com/silviolleite/django-pwa
 
-Les URL ci-dessus sont les sources primaires à citer ; les numéros de ligne du rapport initial renvoient aux mêmes documents.
+Verdict : application de gestion dentaire cohérente et défendable — Django 5.2 LTS + PostgreSQL + permissions correctement implémentées. Pas de PWA, pas d'offline, pas de documents en 7 jours.
