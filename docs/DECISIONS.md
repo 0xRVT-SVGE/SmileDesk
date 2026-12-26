@@ -6,3 +6,4 @@
 - 2026-12-26 : PostgreSQL (SQLite déconseillé par le professeur)
 - 2026-12-26 : champ `role` et décorateur plutôt que groupes (plus simple à relire)
 - 2026-12-26 : pas de facture légale ; actes et paiements annulés, jamais supprimés
+- 2026-12-26 : Django 5.2 et PostgreSQL 18 confirmés (Laravel et MySQL écartés), Python 3.14, développement Windows
