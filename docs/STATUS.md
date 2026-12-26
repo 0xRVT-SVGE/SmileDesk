@@ -3,6 +3,7 @@
 ## Fait
 - Recherches, MoSCoW, choix de la stack
 - Cahier des charges, PROJECT, ARCHITECTURE, répartition
+- J1 (Mourad, `feature/setup`) : `.gitignore`, `requirements.txt`, `.env.example`, projet Django `config` + 5 apps vides, `accounts.User` (`role` DENTIST/SECRETARY, `blank=True`), `UserAdmin`, migration `accounts/0001_initial`, tests `accounts`, mise à jour `PROJECT.md` et `DECISIONS.md`
 
 ## En cours
 - Rien
@@ -31,7 +32,7 @@ feature/care, feature/payments
 
 ## Prochaines tâches
 - [ ] Demander Copilot Student (les deux)
-- [ ] Installer Python, PostgreSQL, Git (mêmes versions)
+- [x] Installer Python (3.14.5 standard, pas `3.14t`), PostgreSQL (18), Git (mêmes versions à confirmer avec le binôme)
 - [ ] J1 selon le tableau
 
 ## À confirmer

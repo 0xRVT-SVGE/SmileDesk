@@ -16,7 +16,7 @@ Exclus : odontogramme graphique, rappels automatiques, hors-ligne, portail patie
 arabe/RTL, facture fiscale, CNAS, stock, labo, IA.
 
 ## Stack
-Django 5.2 LTS, templates, Bootstrap 5, PostgreSQL, Python 3.12 ou 3.13
+Django 5.2 LTS, templates, Bootstrap 5, PostgreSQL, Python 3.14
 (même version sur les deux machines). `LANGUAGE_CODE="fr"`, `TIME_ZONE="Africa/Algiers"`.
 
 ## Terminé quand
