@@ -1,0 +1,38 @@
+# Statut (mis à jour le 26/12/2026)
+
+## Fait
+- Recherches, MoSCoW, choix de la stack
+- Cahier des charges, PROJECT, ARCHITECTURE, répartition
+
+## En cours
+- Rien
+
+## Bugs
+- Aucun
+
+## Qui fait quoi
+| Jour | Mourad | Binôme |
+|---|---|---|
+| J1 | .gitignore, .env.example, squelette, apps, urls, User + role | Installation, puis base.html (Bootstrap local) et menu |
+| J2 | Ensemble : modèles. Puis patients + care ; connexion et role_required | Ensemble : modèles. Puis appointments (contrainte) + payments |
+| J3 | Patients : liste, recherche, création | RDV : création, modification, statuts |
+| J4 | Fiche patient, droits ; catalogue des actes | Agenda jour/semaine, tests de chevauchement |
+| J5 | Actes : saisie, annulation ; intégration à la fiche | Paiements, reste dû, annulation |
+| J6 | Revue des droits et tests de sécurité | Sauvegarde/restauration, données de démo |
+| J7 | Ensemble : scénario de recette | Ensemble : README, marge |
+
+## Branches
+feature/setup, feature/accounts, feature/patients, feature/appointments,
+feature/care, feature/payments
+
+## Interface entre modules (à créer J2)
+- `payments.services.balance(patient) -> Decimal`
+- `payments/_patient_payments.html` et `care/_patient_acts.html`, inclus dans la fiche
+
+## Prochaines tâches
+- [ ] Demander Copilot Student (les deux)
+- [ ] Installer Python, PostgreSQL, Git (mêmes versions)
+- [ ] J1 selon le tableau
+
+## À confirmer
+- Binôme : stack, droits, annulation réservée au dentiste, répartition

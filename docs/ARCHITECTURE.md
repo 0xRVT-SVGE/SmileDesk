@@ -1,0 +1,70 @@
+# Architecture
+
+## Apps (un module = une app)
+| App | Contenu | Dépend de |
+|---|---|---|
+| `accounts` | `User`, rôles, connexion | rien |
+| `patients` | fiche patient, recherche | accounts |
+| `appointments` | rendez-vous | accounts, patients |
+| `care` | catalogue, actes réalisés | accounts, patients |
+| `payments` | paiements, reste dû | accounts, patients, care |
+
+Couches : `models.py` (données), `forms.py` (validation), `services.py` (règles métier),
+`views.py` (droits et enchaînement), templates (affichage).
+
+## Droits
+- `LoginRequiredMiddleware` : toute page exige une connexion par défaut.
+- `User.role` = `DENTIST` ou `SECRETARY`, contrôlé par un décorateur `role_required`.
+- Compte admin : sans rôle métier, utilise `/admin/` uniquement.
+- Les notes cliniques ne sont jamais enregistrées dans l'admin.
+
+## Modèles
+| Modèle | Champs principaux |
+|---|---|
+| `accounts.User` (AbstractUser) | role |
+| `patients.Patient` | last_name*, first_name*, phone*, birth_date, allergies, medical_history, consent_date, is_archived, created_at |
+| `appointments.Appointment` | patient, dentist, start, end, reason, status, created_by |
+| `care.ActType` | label, default_price, is_active |
+| `care.PerformedAct` | patient, dentist, act_type, date, tooth, price, clinical_note, cancelled_at, cancelled_by, cancel_reason |
+| `payments.Payment` | patient, amount, method, paid_at, received_by, cancelled_at, cancelled_by, cancel_reason |
+
+\* obligatoire. Toutes les clés étrangères : `on_delete=PROTECT`.
+
+## Règles
+- Statuts RDV : `SCHEDULED`, `ARRIVED`, `DONE`, `ABSENT`, `CANCELLED`. Durée par défaut : 30 min.
+- `end > start`. Pas de chevauchement pour un même dentiste (hors annulés) :
+  contrôle dans le formulaire (message clair) et `ExclusionConstraint` PostgreSQL
+  (extension `btree_gist`, app `django.contrib.postgres`) contre les saisies simultanées.
+- Dent (FDI), facultative : 11-18, 21-28, 31-38, 41-48, 51-55, 61-65, 71-75, 81-85.
+- `price` est copié du catalogue à la saisie, puis ne change plus avec lui.
+- `amount > 0`. Modes : espèces, carte (CIB/Edahabia), autre.
+- Reste dû = actes non annulés - paiements non annulés. Négatif = avance.
+
+## Contrat des pages (remplace le contrat API)
+D = dentiste, S = secrétaire.
+
+| URL | Méthode | Rôles | Entrées |
+|---|---|---|---|
+| `/login/` | GET, POST | public | username, password |
+| `/logout/` | POST | D, S | |
+| `/` | GET | D, S | redirige vers l'agenda |
+| `/patients/` | GET | D, S | `q` |
+| `/patients/new/`, `/patients/<id>/edit/` | GET, POST | D, S | fiche ; allergies et antécédents : D seul |
+| `/patients/<id>/` | GET | D, S | notes cliniques : D seul |
+| `/appointments/` | GET | D, S | date, view (day/week), dentist |
+| `/appointments/new/`, `/appointments/<id>/edit/` | GET, POST | D, S | patient, dentist, start, durée, reason |
+| `/appointments/<id>/status/` | POST | D, S | status |
+| `/patients/<id>/acts/new/` | GET, POST | D | act_type, date, tooth, price, clinical_note |
+| `/acts/<id>/cancel/` | POST | D | reason |
+| `/patients/<id>/payments/new/` | GET, POST | D, S | amount, method |
+| `/payments/<id>/cancel/` | POST | D | reason |
+| `/admin/` | | admin | comptes, catalogue |
+
+Le formulaire de la secrétaire ne contient pas les champs réservés au dentiste :
+les masquer en HTML ne suffit pas.
+
+## Sécurité et exploitation
+- Session : `SESSION_COOKIE_AGE=1800`, `SESSION_SAVE_EVERY_REQUEST=True`.
+- `.env` : SECRET_KEY, DEBUG, DB_NAME, DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, ALLOWED_HOSTS.
+- Sauvegarde `pg_dump -Fc`, restauration testée avec `pg_restore` dans une base vide.
+- Limite connue : pas de blocage après plusieurs mots de passe faux.
