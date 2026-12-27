@@ -5,6 +5,7 @@
 - Cahier des charges, PROJECT, ARCHITECTURE, répartition
 - J1 (Mourad, `feature/setup`) : `.gitignore`, `requirements.txt`, `.env.example`, projet Django `config` + 5 apps vides, `accounts.User` (`role` DENTIST/SECRETARY, `blank=True`), `UserAdmin`, migration `accounts/0001_initial`, tests `accounts`, mise à jour `PROJECT.md` et `DECISIONS.md`
 - J2 (Mourad, `feature/patients`) : modèles `patients.Patient`, `care.ActType` et `care.PerformedAct` (FK `PROTECT`, dent FDI `CharField(2)` avec `choices`, montants `DecimalField(10, 2)` >= 0, rôle `DENTIST` + cohérence annulation dans `clean()`), `ActTypeAdmin` sans suppression, migrations `patients/0001_initial` et `care/0001_initial`, 15 tests OK
+- J2 (Mourad, `feature/accounts`) : `LoginRequiredMiddleware` après `AuthenticationMiddleware`, `/login/` (`LoginView`), `/logout/` (`LogoutView` en POST vers `/login/`), décorateur `accounts/decorators.py` (`role_required`, 403 y compris pour un superuser sans rôle), redirection `/` (`DENTIST`/`SECRETARY` → `/appointments/`, staff sans rôle → `/admin/`, sinon 403), templates autonomes en français `accounts/login.html` et `403.html`, 18 tests ajoutés (33 tests OK, aucun modèle ni migration)
 
 ## En cours
 - Rien
