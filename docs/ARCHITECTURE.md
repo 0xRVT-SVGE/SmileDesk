@@ -47,10 +47,11 @@ D = dentiste, S = secrétaire.
 |---|---|---|---|
 | `/login/` | GET, POST | public | username, password |
 | `/logout/` | POST | D, S | |
-| `/` | GET | D, S | redirige vers l'agenda |
+| `/` | GET | connectés | D, S : agenda ; compte technique : `/admin/` ; sinon 403 |
 | `/patients/` | GET | D, S | `q` |
 | `/patients/new/`, `/patients/<id>/edit/` | GET, POST | D, S | fiche ; allergies et antécédents : D seul |
 | `/patients/<id>/` | GET | D, S | notes cliniques : D seul |
+| `/patients/<id>/archive/` | POST | D, S | |
 | `/appointments/` | GET | D, S | date, view (day/week), dentist |
 | `/appointments/new/`, `/appointments/<id>/edit/` | GET, POST | D, S | patient, dentist, start, durée, reason |
 | `/appointments/<id>/status/` | POST | D, S | status |

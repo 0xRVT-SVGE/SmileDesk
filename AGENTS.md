@@ -5,8 +5,13 @@
 - `docs/ARCHITECTURE.md` pour les modèles, les URL et les droits.
 - Ne pas lire `docs/research/` sans demande : ce ne sont pas des spécifications.
 
+## Environnement
+Windows, PowerShell, Python 3.14 (`.venv` à la racine), PostgreSQL 18.
+Le sandbox peut bloquer `.env` ou l'accès à PostgreSQL : dans ce cas, donner les
+commandes à l'utilisateur, sans contourner la protection.
+
 ## Stack
-Django 5.2 LTS, templates Django, Bootstrap 5 (fichiers locaux), PostgreSQL.
+Django 5.2 LTS, templates Django, Bootstrap 5.3 (fichiers locaux, pas la 6), PostgreSQL.
 Dépendances autorisées : `django`, `psycopg[binary]`, `python-dotenv`.
 
 ## Commandes de vérification
@@ -21,6 +26,10 @@ Dépendances autorisées : `django`, `psycopg[binary]`, `python-dotenv`.
 - Logique métier dans `services.py`, saisies dans `forms.py`, vues courtes.
 - Argent : `DecimalField(max_digits=10, decimal_places=2)`, jamais `float`.
 - Aucune suppression d'acte, de paiement ou de patient.
+- Ne faire ni commit ni push.
+- En fin de tâche : expliquer les fichiers en quelques lignes, mettre à jour
+  dans `docs/STATUS.md` les seules lignes de la tâche, et `docs/DECISIONS.md`
+  si une décision change.
 
 ## Interdit sans accord explicite
 - Ajouter une dépendance.

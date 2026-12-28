@@ -7,3 +7,6 @@
 - 2026-12-26 : champ `role` et décorateur plutôt que groupes (plus simple à relire)
 - 2026-12-26 : pas de facture légale ; actes et paiements annulés, jamais supprimés
 - 2026-12-26 : Django 5.2 et PostgreSQL 18 confirmés (Laravel et MySQL écartés), Python 3.14, développement Windows
+- 2026-12-28 : paiements confiés à Mourad ; le binôme garde les RDV, les données de démo et la sauvegarde
+- 2026-12-28 : archivage d'un patient par `POST /patients/<id>/archive/` (dentiste et secrétaire)
+- 2026-12-28 : Antigravity pour le code, `AGENTS.md` comme règles communes

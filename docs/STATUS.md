@@ -9,34 +9,28 @@
 - J2 (Mourad, `feature/accounts`) : `LoginRequiredMiddleware` après `AuthenticationMiddleware`, `/login/` (`LoginView`), `/logout/` (`LogoutView` en POST vers `/login/`), décorateur `accounts/decorators.py` (`role_required`, 403 y compris pour un superuser sans rôle), redirection `/` (`DENTIST`/`SECRETARY` → `/appointments/`, staff sans rôle → `/admin/`, sinon 403), templates autonomes en français `accounts/login.html` et `403.html`, 18 tests ajoutés (33 tests OK, aucun modèle ni migration)
 
 ## En cours
-- Rien
+- Mourad : pages patients (`feature/patients-pages`)
+- Binôme : modèle `Appointment` (`feature/appointments`)
 
 ## Bugs
 - Aucun
 
-## Qui fait quoi
+## Qui fait quoi (répartition du 28/12)
 | Jour | Mourad | Binôme |
 |---|---|---|
-| J1 | .gitignore, .env.example, squelette, apps, urls, User + role | Installation, puis base.html (Bootstrap local), menu et tests |
-| J2 | Ensemble : modèles. Puis patients + care ; connexion et role_required | Ensemble : modèles. Puis appointments (contrainte) + payments |
-| J3 | Patients : liste, recherche, création | RDV : création, modification, statuts |
-| J4 | Fiche patient, droits ; catalogue des actes | Agenda jour/semaine, tests de chevauchement |
-| J5 | Actes : saisie, annulation ; intégration à la fiche | Paiements, reste dû, annulation |
-| J6 | Revue des droits et tests de sécurité | Sauvegarde/restauration, données de démo |
-| J7 | Ensemble : scénario de recette | Ensemble : README, marge |
+| J3 (28/12) | Patients : liste, recherche, création, modification | RDV : modèle, contrainte, liste du jour, création |
+| J4 (29/12) | Fiche patient, archivage ; actes : saisie, annulation | RDV : modification, statuts, vue semaine |
+| J5 (30/12) | Paiements : modèle, reste dû, saisie, annulation | Données de démo, script de sauvegarde |
+| J6 (31/12) | Revue des droits, tests de sécurité | Restauration testée, brouillon du README |
+| J7 (01/01) | Ensemble : recette, README, marge | Ensemble : recette, README, marge |
 
-## Branches
-feature/setup, feature/accounts, feature/patients, feature/appointments,
-feature/care, feature/payments, feature/base-template
+Le catalogue des actes est géré dans `/admin/` (déjà fait).
 
-## Interface entre modules (à créer J2)
-- `payments.services.balance(patient) -> Decimal`
-- `payments/_patient_payments.html` et `care/_patient_acts.html`, inclus dans la fiche
+## Interface entre modules
+- `payments.services.balance(patient) -> Decimal` (Mourad, J5)
+- `care/_patient_acts.html` (J4) et `payments/_patient_payments.html` (J5), inclus dans la fiche
 
 ## Prochaines tâches
-- [ ] Demander Copilot Student (les deux)
-- [x] Installer Python (3.14.5 standard, pas `3.14t`), PostgreSQL (18), Git (mêmes versions à confirmer avec le binôme)
-- [x] J1 selon le tableau
-
-## À confirmer
-- Binôme : stack, droits, annulation réservée au dentiste, répartition
+- [ ] Mourad : pages patients
+- [ ] Binôme : modèle et pages des rendez-vous
+- [ ] Optionnel : demander Copilot Student
