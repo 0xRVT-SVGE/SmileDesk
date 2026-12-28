@@ -7,6 +7,7 @@
 - J1 (Binôme, `feature/base-template`) : installation de l'environnement, Bootstrap 5.3 local, `base.html`, navbar responsive avec authentification et CSRF, messages Django, tests du template
 - J2 (Mourad, `feature/patients`) : modèles `patients.Patient`, `care.ActType` et `care.PerformedAct` (FK `PROTECT`, dent FDI `CharField(2)` avec `choices`, montants `DecimalField(10, 2)` >= 0, rôle `DENTIST` + cohérence annulation dans `clean()`), `ActTypeAdmin` sans suppression, migrations `patients/0001_initial` et `care/0001_initial`, 15 tests OK
 - J2 (Mourad, `feature/accounts`) : `LoginRequiredMiddleware` après `AuthenticationMiddleware`, `/login/` (`LoginView`), `/logout/` (`LogoutView` en POST vers `/login/`), décorateur `accounts/decorators.py` (`role_required`, 403 y compris pour un superuser sans rôle), redirection `/` (`DENTIST`/`SECRETARY` → `/appointments/`, staff sans rôle → `/admin/`, sinon 403), templates autonomes en français `accounts/login.html` et `403.html`, 18 tests ajoutés (33 tests OK, aucun modèle ni migration)
+- J3 (Mourad, `feature/patients-pages`) : pages `/patients/` (non archivés, recherche `q` sur nom/prénom/téléphone), `/patients/new/` et `/patients/<id>/edit/` (`is_archived=False`, 404 sinon), `PatientForm` / `DentistPatientForm` (allergies et antécédents `DENTIST` seul, absents et ignorés en POST pour la secrétaire), `services.py`, `@role_required(DENTIST, SECRETARY)` partout, messages PRG distincts, liens actifs de la navbar conservés sur sous-pages, templates `patients/patient_list.html` et `patients/patient_form.html` étendant `base.html`, 25 tests ajoutés (58 tests OK, aucun modèle ni migration)
 
 ## En cours
 - Mourad : pages patients (`feature/patients-pages`)
@@ -24,6 +25,9 @@
 | J6 (31/12) | Revue des droits, tests de sécurité | Restauration testée, brouillon du README |
 | J7 (01/01) | Ensemble : recette, README, marge | Ensemble : recette, README, marge |
 
+## Branches
+feature/setup, feature/accounts, feature/patients, feature/patients-pages, feature/appointments,
+feature/care, feature/payments, feature/base-template
 Le catalogue des actes est géré dans `/admin/` (déjà fait).
 
 ## Interface entre modules
