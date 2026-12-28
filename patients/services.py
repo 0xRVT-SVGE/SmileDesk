@@ -9,12 +9,11 @@ from .models import Patient
 def search_patients(query: str = "") -> QuerySet[Patient]:
     """Retourne les patients non archivés, filtrés par nom, prénom ou téléphone."""
     queryset = Patient.objects.filter(is_archived=False)
-    term = (query or "").strip()
-    if term:
+    for word in (query or "").split():
         queryset = queryset.filter(
-            Q(last_name__icontains=term)
-            | Q(first_name__icontains=term)
-            | Q(phone__icontains=term)
+            Q(last_name__icontains=word)
+            | Q(first_name__icontains=word)
+            | Q(phone__icontains=word)
         )
     return queryset
 
