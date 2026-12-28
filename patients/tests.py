@@ -251,6 +251,28 @@ class PatientListViewTests(PatientViewsBaseTestCase):
         self.assertContains(by_phone, "Mansouri")
         self.assertNotContains(by_phone, "Benali")
 
+    def test_search_matches_multiple_words_across_fields(self):
+        self.client.force_login(self.secretary)
+
+        full_name = self.client.get(reverse("patients:list"), {"q": "Benali Yasmine"})
+        self.assertContains(full_name, "Benali")
+        self.assertNotContains(full_name, "Mansouri")
+
+        reversed_name = self.client.get(
+            reverse("patients:list"), {"q": "yasmine benali"}
+        )
+        self.assertContains(reversed_name, "Benali")
+        self.assertNotContains(reversed_name, "Mansouri")
+
+        name_and_phone = self.client.get(reverse("patients:list"), {"q": "Benali 0550"})
+        self.assertContains(name_and_phone, "Benali")
+        self.assertNotContains(name_and_phone, "Mansouri")
+
+        no_match = self.client.get(reverse("patients:list"), {"q": "Benali Karim"})
+        self.assertContains(no_match, "Aucun patient trouvé")
+        self.assertNotContains(no_match, "0550123456")
+        self.assertNotContains(no_match, "0661987654")
+
     def test_list_does_not_expose_medical_fields(self):
         self.client.force_login(self.dentist)
         response = self.client.get(reverse("patients:list"))
@@ -401,6 +423,31 @@ class PatientCreateEditViewTests(PatientViewsBaseTestCase):
         self.assertContains(response, 'value="0555001122"')
         self.assertContains(response, f'value="{tomorrow}"')
         self.assertFalse(Patient.objects.filter(last_name="Toumi").exists())
+
+    def test_invalid_edit_keeps_saved_name_in_title(self):
+        self.client.force_login(self.secretary)
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+        response = self.client.post(
+            reverse("patients:edit", args=[self.patient.pk]),
+            {
+                "last_name": "NomNonSauve",
+                "first_name": "PrenomNonSauve",
+                "phone": "0550123456",
+                "birth_date": tomorrow,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            '<h1 class="h3 mb-4">Modifier le patient : Benali Yasmine</h1>',
+            html=True,
+        )
+        self.assertNotContains(response, "Modifier le patient : NomNonSauve")
+        self.assertContains(response, 'value="NomNonSauve"')
+        self.assertContains(response, 'value="PrenomNonSauve"')
+        self.patient.refresh_from_db()
+        self.assertEqual(self.patient.last_name, "Benali")
+        self.assertEqual(self.patient.first_name, "Yasmine")
 
     def test_edit_archived_patient_returns_404(self):
         self.client.force_login(self.dentist)

@@ -72,6 +72,7 @@ def patient_create(request):
 @require_http_methods(["GET", "POST"])
 def patient_edit(request, pk):
     patient = get_object_or_404(Patient, pk=pk, is_archived=False)
+    patient_label = str(patient)
     form_class = get_patient_form_class(request.user)
     if request.method == "POST":
         form = form_class(request.POST, instance=patient)
@@ -85,5 +86,10 @@ def patient_edit(request, pk):
     return render(
         request,
         "patients/patient_form.html",
-        {"form": form, "patient": patient, "is_edit": True},
+        {
+            "form": form,
+            "patient": patient,
+            "patient_label": patient_label,
+            "is_edit": True,
+        },
     )

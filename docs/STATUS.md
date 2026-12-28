@@ -11,7 +11,6 @@
 - J4 (Mourad, `feature/patient-detail`) : fiche patient `/patients/<id>/` (`DENTIST`/`SECRETARY`, 404 si archivé : identité, consentement, allergies en alerte visible, antécédents, lien modifier, modale de confirmation d'archivage sans suppression), `POST /patients/<id>/archive/` (GET refusé 405, `archive_patient()`), partial `care/_patient_acts.html` et `care/services.py` (`get_patient_acts`, `clinical_note` exclue du SQL, du contexte et du HTML pour la secrétaire), liens depuis la liste patients vers la fiche, 10 tests ajoutés (68 tests OK, aucun modèle ni migration)
 
 ## En cours
-- Mourad : pages patients (`feature/patients-pages`)
 - Binôme : modèle `Appointment` (`feature/appointments`)
 
 ## Bugs
@@ -27,7 +26,7 @@
 | J7 (01/01) | Ensemble : recette, README, marge | Ensemble : recette, README, marge |
 
 ## Branches
-feature/setup, feature/accounts, feature/patients, feature/patients-pages, feature/appointments,
+feature/setup, feature/accounts, feature/patients, feature/patients-pages, feature/patient-detail, feature/appointments,
 feature/care, feature/payments, feature/base-template
 Le catalogue des actes est géré dans `/admin/` (déjà fait).
 
@@ -36,6 +35,6 @@ Le catalogue des actes est géré dans `/admin/` (déjà fait).
 - `care/_patient_acts.html` (J4) et `payments/_patient_payments.html` (J5), inclus dans la fiche
 
 ## Prochaines tâches
-- [ ] Mourad : pages patients
+- [x] Mourad : pages patients
 - [ ] Binôme : modèle et pages des rendez-vous
 - [ ] Optionnel : demander Copilot Student
