@@ -1,4 +1,6 @@
-# SmileDesk : MoSCoW régénéré (à valider)
+# SmileDesk : MoSCoW (validé le 26/12)
+
+> Document historique : les points « à trancher » sont réglés. La référence est `docs/PROJECT.md` et `docs/DECISIONS.md`.
 
 Je retiens **5 Must : connexion avec rôles, patients, agenda, actes réalisés, paiements avec reste dû**. C'est proche de ton hypothèse, mais la « facture » devient un suivi des paiements.
 

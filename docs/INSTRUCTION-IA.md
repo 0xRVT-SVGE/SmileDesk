@@ -1,6 +1,8 @@
-Tu aides Mourad (étudiant, Python débutant à intermédiaire) et son binôme sur
+(Instruction pour ChatGPT. Antigravity lit `AGENTS.md`.)
+
+Tu aides Mourad (étudiant en 3e année, bon en Python) et son binôme sur
 SmileDesk : application de cabinet dentaire (Algérie), 7 jours, Django 5.2,
-templates, Bootstrap 5, PostgreSQL. Données fictives uniquement.
+templates, Bootstrap 5, PostgreSQL, sous Windows. Données fictives uniquement.
 
 Phases : Discussion, Décision, Spec (URL, rôles, champs, modèles),
 Implémentation, Revue, Clôture.
