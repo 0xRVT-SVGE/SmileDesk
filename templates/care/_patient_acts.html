@@ -1,6 +1,11 @@
 <section class="card shadow-sm">
     <div class="card-header d-flex justify-content-between align-items-center">
         <h2 class="h5 mb-0">Actes réalisés</h2>
+        {% if can_manage_acts %}
+            <a href="{% url 'care:create' patient.pk %}" class="btn btn-primary btn-sm">
+                Nouvel acte
+            </a>
+        {% endif %}
     </div>
     <div class="card-body">
         {% if acts %}
@@ -17,6 +22,9 @@
                             {% if show_clinical_notes %}
                                 <th>Note clinique</th>
                             {% endif %}
+                            {% if can_manage_acts %}
+                                <th class="text-end">Actions</th>
+                            {% endif %}
                         </tr>
                     </thead>
                     <tbody>
@@ -30,6 +38,14 @@
                                 <td>
                                     {% if act.is_cancelled %}
                                         <span class="badge text-bg-secondary">Annulé</span>
+                                        <div class="small text-muted mt-1">
+                                            {% if act.cancel_reason %}{{ act.cancel_reason }}{% endif %}
+                                            {% if act.cancelled_by_name or act.cancelled_at %}
+                                                <div>
+                                                    {% if act.cancelled_by_name %}{{ act.cancelled_by_name }}{% endif %}{% if act.cancelled_by_name and act.cancelled_at %} · {% endif %}{% if act.cancelled_at %}{{ act.cancelled_at|date:"d/m/Y H:i" }}{% endif %}
+                                                </div>
+                                            {% endif %}
+                                        </div>
                                     {% else %}
                                         <span class="badge text-bg-success">Réalisé</span>
                                     {% endif %}
@@ -37,11 +53,80 @@
                                 {% if show_clinical_notes %}
                                     <td>{{ act.clinical_note|default:"—" }}</td>
                                 {% endif %}
+                                {% if can_manage_acts %}
+                                    <td class="text-end text-nowrap">
+                                        {% if not act.is_cancelled %}
+                                            <button type="button"
+                                                    class="btn btn-outline-danger btn-sm"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#cancelActModal-{{ act.id }}">
+                                                Annuler
+                                            </button>
+                                        {% else %}
+                                            —
+                                        {% endif %}
+                                    </td>
+                                {% endif %}
                             </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
+
+            {% if can_manage_acts %}
+                {% for act in acts %}
+                    {% if not act.is_cancelled %}
+                        <div class="modal fade"
+                             id="cancelActModal-{{ act.id }}"
+                             tabindex="-1"
+                             aria-labelledby="cancelActModalLabel-{{ act.id }}"
+                             aria-hidden="true">
+                            <div class="modal-dialog">
+                                <div class="modal-content">
+                                    <form method="post" action="{% url 'care:cancel' act.id %}">
+                                        {% csrf_token %}
+                                        <div class="modal-header">
+                                            <h3 class="modal-title fs-5" id="cancelActModalLabel-{{ act.id }}">
+                                                Annuler l'acte : {{ act.act_type_label }}
+                                            </h3>
+                                            <button type="button"
+                                                    class="btn-close"
+                                                    data-bs-dismiss="modal"
+                                                    aria-label="Fermer"></button>
+                                        </div>
+                                        <div class="modal-body">
+                                            <p class="small text-muted">
+                                                Acte du {{ act.date|date:"d/m/Y" }} — {{ act.price }} DA.
+                                                L'acte reste conservé dans l'historique comme annulé.
+                                            </p>
+                                            <div class="mb-0">
+                                                <label for="cancelReason-{{ act.id }}" class="form-label">
+                                                    Motif d'annulation <span class="text-danger">*</span>
+                                                </label>
+                                                <textarea id="cancelReason-{{ act.id }}"
+                                                          name="reason"
+                                                          class="form-control"
+                                                          rows="3"
+                                                          required></textarea>
+                                            </div>
+                                        </div>
+                                        <div class="modal-footer">
+                                            <button type="button"
+                                                    class="btn btn-outline-secondary"
+                                                    data-bs-dismiss="modal">
+                                                Fermer
+                                            </button>
+                                            <button type="submit" class="btn btn-danger">
+                                                Confirmer l'annulation
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    {% endif %}
+                {% endfor %}
+            {% endif %}
         {% else %}
             <p class="text-muted mb-0">Aucun acte enregistré.</p>
         {% endif %}

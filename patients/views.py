@@ -27,6 +27,7 @@ def patient_list(request):
 def patient_detail(request, pk):
     patient = get_object_or_404(Patient, pk=pk, is_archived=False)
     show_clinical_notes = request.user.role == User.Role.DENTIST
+    can_manage_acts = request.user.role == User.Role.DENTIST
     acts = get_patient_acts(patient, request.user)
     return render(
         request,
@@ -35,6 +36,7 @@ def patient_detail(request, pk):
             "patient": patient,
             "acts": acts,
             "show_clinical_notes": show_clinical_notes,
+            "can_manage_acts": can_manage_acts,
         },
     )
 

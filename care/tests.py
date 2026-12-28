@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 
 from django.contrib import admin
@@ -5,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.test import RequestFactory, TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
@@ -12,6 +14,7 @@ from patients.models import Patient
 
 from .admin import ActTypeAdmin
 from .models import ActType, PerformedAct
+from .services import cancel_performed_act, create_performed_act
 
 
 class ActTypeModelTests(TestCase):
@@ -186,3 +189,330 @@ class PerformedActModelTests(TestCase):
             with self.subTest(obj=type(obj).__name__):
                 with self.assertRaises(ProtectedError):
                     obj.delete()
+
+
+class PerformedActViewsBaseTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.password = "test-password-123!"
+        cls.dentist = User.objects.create_user(
+            username="dr_care_view",
+            password=cls.password,
+            role=User.Role.DENTIST,
+            first_name="Nadia",
+            last_name="Boudiaf",
+        )
+        cls.other_dentist = User.objects.create_user(
+            username="dr_other_care",
+            password=cls.password,
+            role=User.Role.DENTIST,
+            first_name="Karim",
+            last_name="Ziani",
+        )
+        cls.secretary = User.objects.create_user(
+            username="sec_care_view",
+            password=cls.password,
+            role=User.Role.SECRETARY,
+        )
+        cls.admin_user = User.objects.create_superuser(
+            username="admin_care_view",
+            email="admin_care_view@example.test",
+            password=cls.password,
+        )
+        cls.patient = Patient.objects.create(
+            last_name="Mansouri",
+            first_name="Yanis",
+            phone="0550111222",
+        )
+        cls.archived_patient = Patient.objects.create(
+            last_name="Archive",
+            first_name="Test",
+            phone="0550999888",
+            is_archived=True,
+        )
+        cls.active_act_type = ActType.objects.create(
+            label="Détartrage",
+            default_price=Decimal("4000.00"),
+            is_active=True,
+        )
+        cls.inactive_act_type = ActType.objects.create(
+            label="Ancien acte",
+            default_price=Decimal("2500.00"),
+            is_active=False,
+        )
+
+
+class PerformedActCreateViewTests(PerformedActViewsBaseTestCase):
+    def test_anonymous_redirected_to_login(self):
+        url = reverse("care:create", args=[self.patient.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login/", response.url)
+
+    def test_secretary_and_admin_without_role_get_403(self):
+        url = reverse("care:create", args=[self.patient.pk])
+        payload = {
+            "act_type": self.active_act_type.pk,
+            "date": date(2026, 12, 28).isoformat(),
+            "tooth": "16",
+            "price": "",
+            "clinical_note": "Note",
+        }
+        for user in (self.secretary, self.admin_user):
+            with self.subTest(username=user.username):
+                self.client.force_login(user)
+                self.assertEqual(self.client.get(url).status_code, 403)
+                self.assertEqual(self.client.post(url, payload).status_code, 403)
+        self.assertEqual(PerformedAct.objects.count(), 0)
+
+    def test_archived_patient_returns_404(self):
+        self.client.force_login(self.dentist)
+        url = reverse("care:create", args=[self.archived_patient.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(url, {}).status_code, 404)
+
+    def test_form_lists_only_active_act_types_and_rejects_inactive(self):
+        self.client.force_login(self.dentist)
+        url = reverse("care:create", args=[self.patient.pk])
+
+        get_resp = self.client.get(url)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertTemplateUsed(get_resp, "base.html")
+        self.assertTemplateUsed(get_resp, "care/act_form.html")
+        self.assertContains(get_resp, "Détartrage")
+        self.assertNotContains(get_resp, "Ancien acte")
+
+        post_resp = self.client.post(
+            url,
+            {
+                "act_type": self.inactive_act_type.pk,
+                "date": date(2026, 12, 28).isoformat(),
+                "tooth": "16",
+                "price": "",
+                "clinical_note": "",
+            },
+        )
+        self.assertEqual(post_resp.status_code, 200)
+        self.assertEqual(PerformedAct.objects.count(), 0)
+
+    def test_blank_price_copies_catalogue_price_and_stays_frozen(self):
+        self.client.force_login(self.dentist)
+        url = reverse("care:create", args=[self.patient.pk])
+        response = self.client.post(
+            url,
+            {
+                "act_type": self.active_act_type.pk,
+                "date": date(2026, 12, 28).isoformat(),
+                "tooth": "16",
+                "price": "",
+                "clinical_note": "Soin complet",
+                "dentist": self.other_dentist.pk,
+            },
+            follow=True,
+        )
+        self.assertRedirects(response, reverse("patients:detail", args=[self.patient.pk]))
+        self.assertContains(response, "a été enregistré.")
+
+        act = PerformedAct.objects.get()
+        self.assertEqual(act.patient, self.patient)
+        self.assertEqual(act.dentist, self.dentist)
+        self.assertEqual(act.price, Decimal("4000.00"))
+        self.assertEqual(act.tooth, "16")
+        self.assertEqual(act.clinical_note, "Soin complet")
+
+        self.active_act_type.default_price = Decimal("6000.00")
+        self.active_act_type.save(update_fields=["default_price"])
+        act.refresh_from_db()
+        self.assertEqual(act.price, Decimal("4000.00"))
+
+    def test_custom_price_and_zero_price_accepted_negative_rejected(self):
+        self.client.force_login(self.dentist)
+        url = reverse("care:create", args=[self.patient.pk])
+
+        neg_resp = self.client.post(
+            url,
+            {
+                "act_type": self.active_act_type.pk,
+                "date": date(2026, 12, 28).isoformat(),
+                "price": "-50.00",
+            },
+        )
+        self.assertEqual(neg_resp.status_code, 200)
+        self.assertEqual(PerformedAct.objects.count(), 0)
+
+        custom_resp = self.client.post(
+            url,
+            {
+                "act_type": self.active_act_type.pk,
+                "date": date(2026, 12, 28).isoformat(),
+                "price": "5500.50",
+            },
+        )
+        self.assertRedirects(custom_resp, reverse("patients:detail", args=[self.patient.pk]))
+
+        zero_resp = self.client.post(
+            url,
+            {
+                "act_type": self.active_act_type.pk,
+                "date": date(2026, 12, 28).isoformat(),
+                "price": "0.00",
+            },
+        )
+        self.assertRedirects(zero_resp, reverse("patients:detail", args=[self.patient.pk]))
+
+        prices = list(
+            PerformedAct.objects.order_by("id").values_list("price", flat=True)
+        )
+        self.assertEqual(prices, [Decimal("5500.50"), Decimal("0.00")])
+
+    def test_service_rejects_invalid_role_archived_patient_and_inactive_type(self):
+        with self.assertRaises(ValidationError):
+            create_performed_act(
+                patient=self.patient,
+                dentist=self.secretary,
+                act_type=self.active_act_type,
+                date=date(2026, 12, 28),
+            )
+        with self.assertRaises(ValidationError):
+            create_performed_act(
+                patient=self.archived_patient,
+                dentist=self.dentist,
+                act_type=self.active_act_type,
+                date=date(2026, 12, 28),
+            )
+        with self.assertRaises(ValidationError):
+            create_performed_act(
+                patient=self.patient,
+                dentist=self.dentist,
+                act_type=self.inactive_act_type,
+                date=date(2026, 12, 28),
+            )
+
+
+class PerformedActCancelViewTests(PerformedActViewsBaseTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.act = PerformedAct.objects.create(
+            patient=cls.patient,
+            dentist=cls.dentist,
+            act_type=cls.active_act_type,
+            date=date(2026, 12, 28),
+            price=Decimal("4000.00"),
+            clinical_note="Note test",
+        )
+        cls.archived_act = PerformedAct.objects.create(
+            patient=cls.archived_patient,
+            dentist=cls.dentist,
+            act_type=cls.active_act_type,
+            date=date(2026, 12, 28),
+            price=Decimal("4000.00"),
+        )
+
+    def test_anonymous_redirected_and_get_returns_405(self):
+        url = reverse("care:cancel", args=[self.act.pk])
+        response = self.client.post(url, {"reason": "Erreur"})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login/", response.url)
+
+        self.client.force_login(self.dentist)
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+    def test_secretary_and_admin_without_role_get_403(self):
+        url = reverse("care:cancel", args=[self.act.pk])
+        for user in (self.secretary, self.admin_user):
+            with self.subTest(username=user.username):
+                self.client.force_login(user)
+                self.assertEqual(
+                    self.client.post(url, {"reason": "Interdit"}).status_code,
+                    403,
+                )
+        self.act.refresh_from_db()
+        self.assertFalse(self.act.is_cancelled)
+
+    def test_cancel_archived_patient_act_returns_404(self):
+        self.client.force_login(self.dentist)
+        url = reverse("care:cancel", args=[self.archived_act.pk])
+        self.assertEqual(
+            self.client.post(url, {"reason": "Test"}).status_code,
+            404,
+        )
+
+    def test_cancel_without_reason_is_refused(self):
+        self.client.force_login(self.dentist)
+        url = reverse("care:cancel", args=[self.act.pk])
+        detail_url = reverse("patients:detail", args=[self.patient.pk])
+
+        for bad_reason in ("", "   "):
+            with self.subTest(reason=repr(bad_reason)):
+                response = self.client.post(
+                    url,
+                    {"reason": bad_reason},
+                    follow=True,
+                )
+                self.assertRedirects(response, detail_url)
+                self.assertContains(response, "Le motif d&#x27;annulation est obligatoire.")
+                self.act.refresh_from_db()
+                self.assertFalse(self.act.is_cancelled)
+                self.assertIsNone(self.act.cancelled_at)
+                self.assertIsNone(self.act.cancelled_by)
+                self.assertEqual(self.act.cancel_reason, "")
+
+    def test_cancel_sets_metadata_and_double_cancel_is_refused(self):
+        self.client.force_login(self.dentist)
+        url = reverse("care:cancel", args=[self.act.pk])
+        detail_url = reverse("patients:detail", args=[self.patient.pk])
+
+        first_resp = self.client.post(
+            url,
+            {"reason": "  Erreur de dent  "},
+            follow=True,
+        )
+        self.assertRedirects(first_resp, detail_url)
+        self.assertContains(first_resp, "a été annulé.")
+        self.assertContains(first_resp, "Erreur de dent")
+        self.assertContains(first_resp, "Nadia Boudiaf")
+
+        self.act.refresh_from_db()
+        self.assertTrue(self.act.is_cancelled)
+        self.assertIsNotNone(self.act.cancelled_at)
+        self.assertEqual(self.act.cancelled_by, self.dentist)
+        self.assertEqual(self.act.cancel_reason, "Erreur de dent")
+        first_cancelled_at = self.act.cancelled_at
+
+        self.client.force_login(self.other_dentist)
+        second_resp = self.client.post(
+            url,
+            {"reason": "Deuxième motif"},
+            follow=True,
+        )
+        self.assertRedirects(second_resp, detail_url)
+        self.assertContains(second_resp, "Cet acte est déjà annulé.")
+
+        self.act.refresh_from_db()
+        self.assertEqual(self.act.cancelled_at, first_cancelled_at)
+        self.assertEqual(self.act.cancelled_by, self.dentist)
+        self.assertEqual(self.act.cancel_reason, "Erreur de dent")
+
+        with self.assertRaises(ValidationError):
+            cancel_performed_act(
+                act_id=self.act.pk,
+                user=self.other_dentist,
+                reason="Encore",
+            )
+
+    def test_patient_detail_links_visible_only_for_dentist(self):
+        detail_url = reverse("patients:detail", args=[self.patient.pk])
+        create_url = reverse("care:create", args=[self.patient.pk])
+        cancel_url = reverse("care:cancel", args=[self.act.pk])
+
+        self.client.force_login(self.dentist)
+        dentist_resp = self.client.get(detail_url)
+        self.assertContains(dentist_resp, f'href="{create_url}"')
+        self.assertContains(dentist_resp, f'action="{cancel_url}"')
+
+        self.client.force_login(self.secretary)
+        secretary_resp = self.client.get(detail_url)
+        self.assertNotContains(secretary_resp, create_url)
+        self.assertNotContains(secretary_resp, cancel_url)
+        self.assertNotContains(secretary_resp, "Nouvel acte")
