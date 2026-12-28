@@ -10,3 +10,4 @@
 - 2026-12-28 : paiements confiés à Mourad ; le binôme garde les RDV, les données de démo et la sauvegarde
 - 2026-12-28 : archivage d'un patient par `POST /patients/<id>/archive/` (dentiste et secrétaire)
 - 2026-12-28 : Antigravity pour le code, `AGENTS.md` comme règles communes
+- 2026-12-28 : dès que la fiche `/patients/<id>/` et le désarchivage seront en place : redirection avec `messages.warning(...)` sur `/patients/<id>/edit/` pour un patient archivé, et redirection vers `/patients/<id>/` après une création
