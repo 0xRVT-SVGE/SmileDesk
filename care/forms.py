@@ -1,0 +1,63 @@
+from decimal import Decimal
+
+from django import forms
+from django.utils import timezone
+
+from .models import FDI_TOOTH_CHOICES, ActType, PerformedAct
+
+
+class PerformedActForm(forms.ModelForm):
+    """Formulaire de saisie d'un acte réalisé (réservé au dentiste)."""
+
+    price = forms.DecimalField(
+        label="Tarif (DA)",
+        max_digits=10,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        required=False,
+        help_text="Laisser vide pour appliquer le tarif du catalogue.",
+        widget=forms.NumberInput(
+            attrs={"class": "form-control", "step": "0.01", "min": "0"}
+        ),
+    )
+
+    class Meta:
+        model = PerformedAct
+        fields = ["act_type", "date", "tooth", "price", "clinical_note"]
+        widgets = {
+            "act_type": forms.Select(attrs={"class": "form-select"}),
+            "date": forms.DateInput(
+                attrs={"type": "date", "class": "form-control"},
+                format="%Y-%m-%d",
+            ),
+            "tooth": forms.Select(
+                choices=[("", "—"), *FDI_TOOTH_CHOICES],
+                attrs={"class": "form-select"},
+            ),
+            "clinical_note": forms.Textarea(
+                attrs={"class": "form-control", "rows": 3}
+            ),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["act_type"].queryset = ActType.objects.filter(is_active=True)
+        self.fields["act_type"].empty_label = "— Choisir un acte —"
+        if not self.is_bound and not self.initial.get("date"):
+            self.initial["date"] = timezone.localdate()
+
+
+class CancelActForm(forms.Form):
+    """Formulaire d'annulation d'un acte réalisé avec motif obligatoire."""
+
+    reason = forms.CharField(
+        label="Motif d'annulation",
+        required=True,
+        strip=True,
+        widget=forms.Textarea(
+            attrs={"class": "form-control", "rows": 3, "required": "required"}
+        ),
+        error_messages={
+            "required": "Le motif d'annulation est obligatoire.",
+        },
+    )
