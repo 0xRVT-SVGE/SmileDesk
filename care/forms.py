@@ -46,6 +46,14 @@ class PerformedActForm(forms.ModelForm):
         if not self.is_bound and not self.initial.get("date"):
             self.initial["date"] = timezone.localdate()
 
+    def clean_date(self):
+        act_date = self.cleaned_data.get("date")
+        if act_date and act_date > timezone.localdate():
+            raise forms.ValidationError(
+                "La date de l'acte ne peut pas être dans le futur."
+            )
+        return act_date
+
 
 class CancelActForm(forms.Form):
     """Formulaire d'annulation d'un acte réalisé avec motif obligatoire."""

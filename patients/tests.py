@@ -101,6 +101,32 @@ class PatientFormTests(TestCase):
         self.assertTrue(form.is_valid(), form.errors)
         self.assertIsNone(form.cleaned_data["consent_date"])
 
+    def test_consent_date_in_future_rejected(self):
+        tomorrow = timezone.localdate() + timedelta(days=1)
+        form = PatientForm(
+            data={
+                "last_name": "Kaci",
+                "first_name": "Amine",
+                "phone": "0550000001",
+                "consent_date": tomorrow.isoformat(),
+            }
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("consent_date", form.errors)
+
+    def test_consent_date_today_accepted(self):
+        today = timezone.localdate()
+        form = PatientForm(
+            data={
+                "last_name": "Kaci",
+                "first_name": "Amine",
+                "phone": "0550000001",
+                "consent_date": today.isoformat(),
+            }
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["consent_date"], today)
+
 
 class PatientViewsBaseTestCase(TestCase):
     @classmethod
@@ -327,9 +353,9 @@ class PatientCreateEditViewTests(PatientViewsBaseTestCase):
             },
             follow=True,
         )
-        self.assertRedirects(response, reverse("patients:list"))
-        self.assertContains(response, "a été créé.")
         created = Patient.objects.get(last_name="Haddad", first_name="Sofiane")
+        self.assertRedirects(response, reverse("patients:detail", args=[created.pk]))
+        self.assertContains(response, "a été créé.")
         self.assertEqual(created.allergies, "Latex")
         self.assertEqual(created.medical_history, "Diabète")
 
@@ -350,9 +376,9 @@ class PatientCreateEditViewTests(PatientViewsBaseTestCase):
             },
             follow=True,
         )
-        self.assertRedirects(response, reverse("patients:list"))
-        self.assertContains(response, "a été créé.")
         created = Patient.objects.get(last_name="Saidi", first_name="Lina")
+        self.assertRedirects(response, reverse("patients:detail", args=[created.pk]))
+        self.assertContains(response, "a été créé.")
         self.assertEqual(created.allergies, "")
         self.assertEqual(created.medical_history, "")
 
@@ -604,6 +630,30 @@ class PatientDetailViewTests(PatientViewsBaseTestCase):
             reverse("patients:detail", args=[self.archived_patient.pk])
         )
         self.assertEqual(response.status_code, 404)
+
+    def test_detail_preserves_line_breaks_and_escapes_html(self):
+        self.patient.allergies = "Pénicilline\nLatex <script>alert(1)</script>"
+        self.patient.medical_history = "Asthme\nDiabète <b>type 2</b>"
+        self.patient.save(update_fields=["allergies", "medical_history"])
+        self.active_act.clinical_note = "Ligne 1\nLigne 2 <img src=x>"
+        self.active_act.save(update_fields=["clinical_note"])
+
+        self.client.force_login(self.dentist)
+        response = self.client.get(reverse("patients:detail", args=[self.patient.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            "Pénicilline<br>Latex &lt;script&gt;alert(1)&lt;/script&gt;",
+        )
+        self.assertContains(
+            response,
+            "Asthme<br>Diabète &lt;b&gt;type 2&lt;/b&gt;",
+        )
+        self.assertContains(
+            response,
+            "Ligne 1<br>Ligne 2 &lt;img src=x&gt;",
+        )
+        self.assertNotContains(response, "<script>alert(1)</script>")
 
 
 class PatientArchiveViewTests(PatientViewsBaseTestCase):

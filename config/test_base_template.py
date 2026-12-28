@@ -27,13 +27,25 @@ class BaseTemplateTests(SimpleTestCase):
 
     def test_authenticated_user_sees_menu_and_csrf(self):
         User = get_user_model()
-        user = User(username="testuser")
+        user = User(username="testuser", role=User.Role.SECRETARY)
 
         html = self.render_base(user)
 
         self.assertIn("/appointments/", html)
         self.assertIn("/patients/", html)
         self.assertIn("testuser", html)
+        self.assertIn('name="csrfmiddlewaretoken"', html)
+
+    def test_authenticated_user_without_role_hides_agenda_and_patients(self):
+        User = get_user_model()
+        user = User(username="adminuser", is_staff=True, role="")
+
+        html = self.render_base(user)
+
+        self.assertNotIn("/appointments/", html)
+        self.assertNotIn("/patients/", html)
+        self.assertIn("/admin/", html)
+        self.assertIn("adminuser", html)
         self.assertIn('name="csrfmiddlewaretoken"', html)
 
     def test_no_external_bootstrap_cdn(self):
@@ -44,7 +56,7 @@ class BaseTemplateTests(SimpleTestCase):
 
     def test_navbar_active_link_persists_on_subpages(self):
         User = get_user_model()
-        user = User(username="testuser")
+        user = User(username="testuser", role=User.Role.SECRETARY)
 
         for path, expected_href in (
             ("/patients/", "/patients/"),

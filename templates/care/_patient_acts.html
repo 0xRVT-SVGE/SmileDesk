@@ -51,7 +51,7 @@
                                     {% endif %}
                                 </td>
                                 {% if show_clinical_notes %}
-                                    <td>{{ act.clinical_note|default:"—" }}</td>
+                                    <td>{{ act.clinical_note|default:"—"|linebreaksbr }}</td>
                                 {% endif %}
                                 {% if can_manage_acts %}
                                     <td class="text-end text-nowrap">
