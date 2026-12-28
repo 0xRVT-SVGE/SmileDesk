@@ -45,11 +45,25 @@
             <tbody>
                 {% for patient in patients %}
                     <tr>
-                        <td>{{ patient.last_name }}</td>
-                        <td>{{ patient.first_name }}</td>
+                        <td>
+                            <a href="{% url 'patients:detail' patient.pk %}"
+                               class="text-decoration-none fw-semibold">
+                                {{ patient.last_name }}
+                            </a>
+                        </td>
+                        <td>
+                            <a href="{% url 'patients:detail' patient.pk %}"
+                               class="text-decoration-none">
+                                {{ patient.first_name }}
+                            </a>
+                        </td>
                         <td>{{ patient.phone }}</td>
                         <td>{{ patient.birth_date|date:"d/m/Y"|default:"—" }}</td>
-                        <td class="text-end">
+                        <td class="text-end text-nowrap">
+                            <a href="{% url 'patients:detail' patient.pk %}"
+                               class="btn btn-sm btn-outline-primary">
+                                Voir
+                            </a>
                             <a href="{% url 'patients:edit' patient.pk %}"
                                class="btn btn-sm btn-outline-secondary">
                                 Modifier

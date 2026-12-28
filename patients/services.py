@@ -23,3 +23,10 @@ def get_patient_form_class(user) -> type[PatientForm]:
     if getattr(user, "role", "") == User.Role.DENTIST:
         return DentistPatientForm
     return PatientForm
+
+
+def archive_patient(patient: Patient) -> Patient:
+    """Archive un patient sans le supprimer."""
+    patient.is_archived = True
+    patient.save(update_fields=["is_archived"])
+    return patient

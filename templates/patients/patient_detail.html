@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+
+{% block title %}{{ patient }} — SmileDesk{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+    <div>
+        <a href="{% url 'patients:list' %}" class="text-decoration-none small">
+            &larr; Retour à la liste des patients
+        </a>
+        <h1 class="h3 mb-0 mt-1">{{ patient }}</h1>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% url 'patients:edit' patient.pk %}" class="btn btn-outline-primary">
+            Modifier
+        </a>
+        <button type="button"
+                class="btn btn-outline-danger"
+                data-bs-toggle="modal"
+                data-bs-target="#archivePatientModal">
+            Archiver
+        </button>
+    </div>
+</div>
+
+{% if patient.allergies %}
+    <div class="alert alert-danger mb-4" role="alert">
+        <strong>Allergies :</strong> {{ patient.allergies }}
+    </div>
+{% else %}
+    <div class="alert alert-light border mb-4" role="status">
+        <strong>Allergies :</strong> Aucune allergie renseignée.
+    </div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-lg-6">
+        <section class="card shadow-sm h-100">
+            <div class="card-header">
+                <h2 class="h5 mb-0">Identité et consentement</h2>
+            </div>
+            <div class="card-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-5">Nom</dt>
+                    <dd class="col-sm-7">{{ patient.last_name }}</dd>
+
+                    <dt class="col-sm-5">Prénom</dt>
+                    <dd class="col-sm-7">{{ patient.first_name }}</dd>
+
+                    <dt class="col-sm-5">Téléphone</dt>
+                    <dd class="col-sm-7">{{ patient.phone }}</dd>
+
+                    <dt class="col-sm-5">Date de naissance</dt>
+                    <dd class="col-sm-7">{{ patient.birth_date|date:"d/m/Y"|default:"—" }}</dd>
+
+                    <dt class="col-sm-5">Consentement</dt>
+                    <dd class="col-sm-7 mb-0">
+                        {% if patient.consent_date %}
+                            <span class="badge text-bg-success me-1">Recueilli</span>
+                            {{ patient.consent_date|date:"d/m/Y" }}
+                        {% else %}
+                            <span class="badge text-bg-warning">Non renseigné</span>
+                        {% endif %}
+                    </dd>
+                </dl>
+            </div>
+        </section>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <section class="card shadow-sm h-100">
+            <div class="card-header">
+                <h2 class="h5 mb-0">Antécédents médicaux</h2>
+            </div>
+            <div class="card-body">
+                {% if patient.medical_history %}
+                    <p class="mb-0">{{ patient.medical_history }}</p>
+                {% else %}
+                    <p class="text-muted mb-0">Aucun antécédent renseigné.</p>
+                {% endif %}
+            </div>
+        </section>
+    </div>
+</div>
+
+{% include "care/_patient_acts.html" %}
+
+<div class="modal fade"
+     id="archivePatientModal"
+     tabindex="-1"
+     aria-labelledby="archivePatientModalLabel"
+     aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="archivePatientModalLabel">
+                    Confirmer l'archivage
+                </h2>
+                <button type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-0">
+                    Voulez-vous archiver le patient <strong>{{ patient }}</strong> ?
+                    Il n'apparaîtra plus dans la liste active, mais son historique sera conservé.
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button"
+                        class="btn btn-outline-secondary"
+                        data-bs-dismiss="modal">
+                    Annuler
+                </button>
+                <form method="post"
+                      action="{% url 'patients:archive' patient.pk %}"
+                      class="d-inline">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger">
+                        Confirmer l'archivage
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

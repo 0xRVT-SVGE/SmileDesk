@@ -1,12 +1,13 @@
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_GET, require_http_methods
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from accounts.decorators import role_required
 from accounts.models import User
+from care.services import get_patient_acts
 
 from .models import Patient
-from .services import get_patient_form_class, search_patients
+from .services import archive_patient, get_patient_form_class, search_patients
 
 
 @role_required(User.Role.DENTIST, User.Role.SECRETARY)
@@ -19,6 +20,32 @@ def patient_list(request):
         "patients/patient_list.html",
         {"patients": patients, "q": query},
     )
+
+
+@role_required(User.Role.DENTIST, User.Role.SECRETARY)
+@require_GET
+def patient_detail(request, pk):
+    patient = get_object_or_404(Patient, pk=pk, is_archived=False)
+    show_clinical_notes = request.user.role == User.Role.DENTIST
+    acts = get_patient_acts(patient, request.user)
+    return render(
+        request,
+        "patients/patient_detail.html",
+        {
+            "patient": patient,
+            "acts": acts,
+            "show_clinical_notes": show_clinical_notes,
+        },
+    )
+
+
+@role_required(User.Role.DENTIST, User.Role.SECRETARY)
+@require_POST
+def patient_archive(request, pk):
+    patient = get_object_or_404(Patient, pk=pk, is_archived=False)
+    archive_patient(patient)
+    messages.success(request, f"Le patient {patient} a été archivé.")
+    return redirect("patients:list")
 
 
 @role_required(User.Role.DENTIST, User.Role.SECRETARY)
