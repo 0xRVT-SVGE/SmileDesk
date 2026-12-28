@@ -7,7 +7,10 @@
 - 2026-12-26 : champ `role` et décorateur plutôt que groupes (plus simple à relire)
 - 2026-12-26 : pas de facture légale ; actes et paiements annulés, jamais supprimés
 - 2026-12-26 : Django 5.2 et PostgreSQL 18 confirmés (Laravel et MySQL écartés), Python 3.14, développement Windows
-- 2026-12-28 : paiements confiés à Mourad ; le binôme garde les RDV, les données de démo et la sauvegarde
+- 2026-12-28 : paiements confiés à Mourad
 - 2026-12-28 : archivage d'un patient par `POST /patients/<id>/archive/` (dentiste et secrétaire)
 - 2026-12-28 : Antigravity pour le code, `AGENTS.md` comme règles communes
-- 2026-12-28 : dès que la fiche `/patients/<id>/` et le désarchivage seront en place : redirection avec `messages.warning(...)` sur `/patients/<id>/edit/` pour un patient archivé, et redirection vers `/patients/<id>/` après une création
+- 2026-12-28 : après la création d'un patient, redirection vers `/patients/<id>/`
+- 2026-12-28 : sauvegarde et données de démo confiées à Mourad ; le binôme garde les RDV, le test de restauration et le README
+- 2026-12-28 (proposé) : pas de désarchivage dans le MVP ; un patient archivé reste en 404
+- 2026-12-28 (proposé) : les RDV d'un patient archivé restent dans l'agenda, marqués « (archivé) », sans lien ; l'archivage avertit si le solde n'est pas nul

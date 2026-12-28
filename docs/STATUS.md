@@ -12,30 +12,40 @@
 - J4 (Mourad, `feature/care`) : saisie `/patients/<id>/acts/new/` (`DENTIST`, `act_type` actif, date, dent FDI, prix prérempli depuis le catalogue si vide puis figé, note clinique, praticien forcé à l'utilisateur connecté) et annulation `POST /acts/<id>/cancel/` (`DENTIST`, motif obligatoire, auteur/date, double annulation refusée, GET 405), `care/forms.py`, `care/services.py` (`create_performed_act`, `cancel_performed_act`, métadonnées d'annulation dans `get_patient_acts` sans exposer `clinical_note`), `templates/care/act_form.html`, liens et modale d'annulation dans `care/_patient_acts.html`, 13 tests ajoutés (83 tests OK, aucun modèle ni migration)
 
 ## En cours
-- Binôme : modèle `Appointment` (`feature/appointments`)
+- Rien de fusionné pour `appointments` : le module reste à faire
 
 ## Bugs
-- Aucun
+- `/appointments/` (page après connexion) répond 404 tant que la liste du jour n'existe pas
+- Date de consentement et date d'acte futures acceptées (`fix/patients-care`)
+- Après création d'un patient, retour à la liste au lieu de la fiche (`fix/patients-care`)
 
-## Qui fait quoi (répartition du 28/12)
+## Qui fait quoi (répartition v2 du 28/12)
 | Jour | Mourad | Binôme |
 |---|---|---|
-| J3 (28/12) | Patients : liste, recherche, création, modification | RDV : modèle, contrainte, liste du jour, création |
-| J4 (29/12) | Fiche patient, archivage ; actes : saisie, annulation | RDV : modification, statuts, vue semaine |
-| J5 (30/12) | Paiements : modèle, reste dû, saisie, annulation | Données de démo, script de sauvegarde |
-| J6 (31/12) | Revue des droits, tests de sécurité | Restauration testée, brouillon du README |
-| J7 (01/01) | Ensemble : recette, README, marge | Ensemble : recette, README, marge |
+| 28/12 | Documents, corrections | RDV : modèle et contrainte |
+| 29/12 | Paiements | RDV : liste du jour, création, modification, statuts |
+| 30/12 | Sauvegarde, données de démo | RDV : vue semaine |
+| 31/12 | Revue des droits, tests de sécurité | Restauration testée, README |
+| 01/01 | Ensemble : recette, marge | Ensemble : recette, marge |
 
-## Branches
-feature/setup, feature/accounts, feature/patients, feature/patients-pages, feature/patient-detail, feature/appointments,
-feature/care, feature/payments, feature/base-template
+Point de contrôle le 29/12 au soir : sans PR du modèle `Appointment`, Mourad reprend le modèle et le binôme fait les pages.
+
+## Catalogue
 Le catalogue des actes est géré dans `/admin/` (déjà fait).
 
 ## Interface entre modules
 - `payments.services.balance(patient) -> Decimal` (Mourad, J5)
-- `care/_patient_acts.html` (J4) et `payments/_patient_payments.html` (J5), inclus dans la fiche
+- `care/_patient_acts.html` (fait) et `payments/_patient_payments.html` (J5), inclus dans la fiche
 
 ## Prochaines tâches
-- [x] Mourad : pages patients
-- [ ] Binôme : modèle et pages des rendez-vous
+- [x] Mourad : pages patients, fiche, archivage, actes
+- [ ] Mourad : corrections (`fix/patients-care`)
+- [ ] Mourad : paiements (`feature/payments`)
+- [ ] Mourad : sauvegarde (`feature/backup`)
+- [ ] Mourad : données de démo (`feature/seed-demo`, après le modèle RDV)
+- [ ] Binôme : modèle RDV (`feature/appointments`)
+- [ ] Binôme : liste et création (`feature/appointments-pages`)
+- [ ] Binôme : modification et statuts (`feature/appointments-edit`)
+- [ ] Binôme : vue semaine (`feature/agenda-week`)
+- [ ] Binôme : restauration testée et README (`docs/readme`)
 - [ ] Optionnel : demander Copilot Student
