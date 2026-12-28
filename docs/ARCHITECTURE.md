@@ -9,6 +9,9 @@
 | `care` | catalogue, actes réalisés | accounts, patients |
 | `payments` | paiements, reste dû | accounts, patients, care |
 
+Deux exceptions : la vue de la fiche patient assemble les actes (`care`) et les
+paiements (`payments`) ; la commande `seed_demo` (dans `accounts`) utilise toutes les apps.
+
 Couches : `models.py` (données), `forms.py` (validation), `services.py` (règles métier),
 `views.py` (droits et enchaînement), templates (affichage).
 
@@ -33,12 +36,14 @@ Couches : `models.py` (données), `forms.py` (validation), `services.py` (règle
 ## Règles
 - Statuts RDV : `SCHEDULED`, `ARRIVED`, `DONE`, `ABSENT`, `CANCELLED`. Durée par défaut : 30 min.
 - `end > start`. Pas de chevauchement pour un même dentiste (hors annulés) :
-  contrôle dans le formulaire (message clair) et `ExclusionConstraint` PostgreSQL
+  contrôle explicite dans le formulaire (message clair) et `ExclusionConstraint` PostgreSQL
   (extension `btree_gist`, app `django.contrib.postgres`) contre les saisies simultanées.
 - Dent (FDI), facultative : 11-18, 21-28, 31-38, 41-48, 51-55, 61-65, 71-75, 81-85.
 - `price` est copié du catalogue à la saisie, puis ne change plus avec lui.
-- `amount > 0`. Modes : espèces, carte (CIB/Edahabia), autre.
+- Dates de naissance, de consentement et d'acte : jamais dans le futur.
+- `amount > 0`. Modes : espèces, carte (CIB/Edahabia), autre. `paid_at` : date de saisie.
 - Reste dû = actes non annulés - paiements non annulés. Négatif = avance.
+- Patient archivé : fiche, actes et paiements en 404 ; ses RDV restent dans l'agenda, sans lien.
 
 ## Contrat des pages (remplace le contrat API)
 D = dentiste, S = secrétaire.
@@ -46,7 +51,7 @@ D = dentiste, S = secrétaire.
 | URL | Méthode | Rôles | Entrées |
 |---|---|---|---|
 | `/login/` | GET, POST | public | username, password |
-| `/logout/` | POST | D, S | |
+| `/logout/` | POST | D, S, admin | |
 | `/` | GET | connectés | D, S : agenda ; compte technique : `/admin/` ; sinon 403 |
 | `/patients/` | GET | D, S | `q` |
 | `/patients/new/`, `/patients/<id>/edit/` | GET, POST | D, S | fiche ; allergies et antécédents : D seul |
@@ -67,5 +72,6 @@ les masquer en HTML ne suffit pas.
 ## Sécurité et exploitation
 - Session : `SESSION_COOKIE_AGE=1800`, `SESSION_SAVE_EVERY_REQUEST=True`.
 - `.env` : SECRET_KEY, DEBUG, DB_NAME, DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, ALLOWED_HOSTS.
+- En développement et en démonstration locale : `DEBUG=True` (fichiers statiques servis par `runserver`).
 - Sauvegarde `pg_dump -Fc`, restauration testée avec `pg_restore` dans une base vide.
 - Limite connue : pas de blocage après plusieurs mots de passe faux.
