@@ -38,6 +38,14 @@ class PatientForm(forms.ModelForm):
             )
         return birth_date
 
+    def clean_consent_date(self):
+        consent_date = self.cleaned_data.get("consent_date")
+        if consent_date and consent_date > timezone.localdate():
+            raise forms.ValidationError(
+                "La date de consentement ne peut pas être dans le futur."
+            )
+        return consent_date
+
 
 class DentistPatientForm(PatientForm):
     """Formulaire patient complet réservé au dentiste."""

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib import admin
@@ -387,6 +387,53 @@ class PerformedActCreateViewTests(PerformedActViewsBaseTestCase):
                 act_type=self.inactive_act_type,
                 date=date(2026, 12, 28),
             )
+
+    def test_future_act_date_rejected_by_form_and_service(self):
+        today = timezone.localdate()
+        tomorrow = today + timedelta(days=1)
+        self.client.force_login(self.dentist)
+        url = reverse("care:create", args=[self.patient.pk])
+
+        future_resp = self.client.post(
+            url,
+            {
+                "act_type": self.active_act_type.pk,
+                "date": tomorrow.isoformat(),
+                "tooth": "16",
+                "price": "",
+                "clinical_note": "",
+            },
+        )
+        self.assertEqual(future_resp.status_code, 200)
+        self.assertContains(
+            future_resp,
+            "La date de l&#x27;acte ne peut pas être dans le futur.",
+        )
+        self.assertEqual(PerformedAct.objects.count(), 0)
+
+        with self.assertRaises(ValidationError) as ctx:
+            create_performed_act(
+                patient=self.patient,
+                dentist=self.dentist,
+                act_type=self.active_act_type,
+                date=tomorrow,
+            )
+        self.assertIn("date", ctx.exception.message_dict)
+
+        today_resp = self.client.post(
+            url,
+            {
+                "act_type": self.active_act_type.pk,
+                "date": today.isoformat(),
+                "tooth": "16",
+                "price": "",
+                "clinical_note": "",
+            },
+        )
+        self.assertRedirects(
+            today_resp, reverse("patients:detail", args=[self.patient.pk])
+        )
+        self.assertEqual(PerformedAct.objects.count(), 1)
 
 
 class PerformedActCancelViewTests(PerformedActViewsBaseTestCase):

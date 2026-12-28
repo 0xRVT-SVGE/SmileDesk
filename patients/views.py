@@ -59,7 +59,7 @@ def patient_create(request):
         if form.is_valid():
             patient = form.save()
             messages.success(request, f"Le patient {patient} a été créé.")
-            return redirect("patients:list")
+            return redirect("patients:detail", pk=patient.pk)
     else:
         form = form_class()
 

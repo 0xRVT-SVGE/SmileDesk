@@ -113,6 +113,10 @@ def create_performed_act(
         raise ValidationError("Impossible d'ajouter un acte à un patient archivé.")
     if not act_type.is_active:
         raise ValidationError({"act_type": "Ce type d'acte est inactif."})
+    if date and date > timezone.localdate():
+        raise ValidationError(
+            {"date": "La date de l'acte ne peut pas être dans le futur."}
+        )
 
     resolved_price = act_type.default_price if price is None else price
     act = PerformedAct(

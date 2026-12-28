@@ -10,14 +10,13 @@
 - J3 (Mourad, `feature/patients-pages`) : pages `/patients/` (non archivés, recherche `q` sur nom/prénom/téléphone), `/patients/new/` et `/patients/<id>/edit/` (`is_archived=False`, 404 sinon), `PatientForm` / `DentistPatientForm` (allergies et antécédents `DENTIST` seul, absents et ignorés en POST pour la secrétaire), `services.py`, `@role_required(DENTIST, SECRETARY)` partout, messages PRG distincts, liens actifs de la navbar conservés sur sous-pages, templates `patients/patient_list.html` et `patients/patient_form.html` étendant `base.html`, 25 tests ajoutés (58 tests OK, aucun modèle ni migration)
 - J4 (Mourad, `feature/patient-detail`) : fiche patient `/patients/<id>/` (`DENTIST`/`SECRETARY`, 404 si archivé : identité, consentement, allergies en alerte visible, antécédents, lien modifier, modale de confirmation d'archivage sans suppression), `POST /patients/<id>/archive/` (GET refusé 405, `archive_patient()`), partial `care/_patient_acts.html` et `care/services.py` (`get_patient_acts`, `clinical_note` exclue du SQL, du contexte et du HTML pour la secrétaire), liens depuis la liste patients vers la fiche, 10 tests ajoutés (68 tests OK, aucun modèle ni migration)
 - J4 (Mourad, `feature/care`) : saisie `/patients/<id>/acts/new/` (`DENTIST`, `act_type` actif, date, dent FDI, prix prérempli depuis le catalogue si vide puis figé, note clinique, praticien forcé à l'utilisateur connecté) et annulation `POST /acts/<id>/cancel/` (`DENTIST`, motif obligatoire, auteur/date, double annulation refusée, GET 405), `care/forms.py`, `care/services.py` (`create_performed_act`, `cancel_performed_act`, métadonnées d'annulation dans `get_patient_acts` sans exposer `clinical_note`), `templates/care/act_form.html`, liens et modale d'annulation dans `care/_patient_acts.html`, 13 tests ajoutés (83 tests OK, aucun modèle ni migration)
+- J4 (Mourad, `fix/patients-care`) : redirection vers `/patients/<id>/` après création d'un patient, refus des dates futures (consentement dans `PatientForm`, acte dans `PerformedActForm` et `create_performed_act`), `linebreaksbr` pour allergies, antécédents et note clinique, liens Agenda et Patients affichés dans la navbar seulement si `user.role`, 5 tests ajoutés (88 tests OK, aucun modèle ni migration)
 
 ## En cours
 - Rien de fusionné pour `appointments` : le module reste à faire
 
 ## Bugs
 - `/appointments/` (page après connexion) répond 404 tant que la liste du jour n'existe pas
-- Date de consentement et date d'acte futures acceptées (`fix/patients-care`)
-- Après création d'un patient, retour à la liste au lieu de la fiche (`fix/patients-care`)
 
 ## Qui fait quoi (répartition v2 du 28/12)
 | Jour | Mourad | Binôme |
@@ -39,7 +38,7 @@ Le catalogue des actes est géré dans `/admin/` (déjà fait).
 
 ## Prochaines tâches
 - [x] Mourad : pages patients, fiche, archivage, actes
-- [ ] Mourad : corrections (`fix/patients-care`)
+- [x] Mourad : corrections (`fix/patients-care`)
 - [ ] Mourad : paiements (`feature/payments`)
 - [ ] Mourad : sauvegarde (`feature/backup`)
 - [ ] Mourad : données de démo (`feature/seed-demo`, après le modèle RDV)
