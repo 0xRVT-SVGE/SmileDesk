@@ -41,3 +41,33 @@ class BaseTemplateTests(SimpleTestCase):
 
         self.assertNotIn("cdn.jsdelivr.net", html)
         self.assertNotIn("cdnjs.cloudflare.com", html)
+
+    def test_navbar_active_link_persists_on_subpages(self):
+        User = get_user_model()
+        user = User(username="testuser")
+
+        for path, expected_href in (
+            ("/patients/", "/patients/"),
+            ("/patients/new/", "/patients/"),
+            ("/patients/12/edit/", "/patients/"),
+            ("/appointments/", "/appointments/"),
+            ("/appointments/new/", "/appointments/"),
+        ):
+            with self.subTest(path=path):
+                request = self.factory.get(path)
+                request.user = user
+                html = render_to_string("base.html", request=request)
+                self.assertIn(
+                    f'class="nav-link active"',
+                    html,
+                )
+                label = "Patients" if expected_href == "/patients/" else "Agenda"
+                self.assertRegex(
+                    html,
+                    rf'class="nav-link active"\s+href="{expected_href}">{label}</a>',
+                )
+
+        request = self.factory.get("/patients-other/")
+        request.user = user
+        html = render_to_string("base.html", request=request)
+        self.assertNotIn('class="nav-link active"', html)
