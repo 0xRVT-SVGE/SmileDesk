@@ -8,7 +8,13 @@ from care.services import get_patient_acts
 from payments.services import balance, get_patient_payments
 
 from .models import Patient
-from .services import archive_patient, get_patient_form_class, search_patients
+from .services import (
+    archive_patient,
+    create_patient,
+    get_patient_form_class,
+    search_patients,
+    update_patient,
+)
 
 
 @role_required(User.Role.DENTIST, User.Role.SECRETARY)
@@ -53,7 +59,7 @@ def patient_detail(request, pk):
 @require_POST
 def patient_archive(request, pk):
     patient = get_object_or_404(Patient, pk=pk, is_archived=False)
-    archive_patient(patient)
+    archive_patient(patient, request.user)
     messages.success(request, f"Le patient {patient} a été archivé.")
     return redirect("patients:list")
 
@@ -65,7 +71,7 @@ def patient_create(request):
     if request.method == "POST":
         form = form_class(request.POST)
         if form.is_valid():
-            patient = form.save()
+            patient = create_patient(form, request.user)
             messages.success(request, f"Le patient {patient} a été créé.")
             return redirect("patients:detail", pk=patient.pk)
     else:
@@ -87,7 +93,7 @@ def patient_edit(request, pk):
     if request.method == "POST":
         form = form_class(request.POST, instance=patient)
         if form.is_valid():
-            patient = form.save()
+            patient = update_patient(form, request.user)
             messages.success(request, f"Le patient {patient} a été mis à jour.")
             return redirect("patients:detail", pk=patient.pk)
     else:

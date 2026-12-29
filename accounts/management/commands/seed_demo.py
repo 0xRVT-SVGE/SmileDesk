@@ -492,7 +492,7 @@ class Command(BaseCommand):
             patients = self._seed_patients(patients_spec, stats)
             self._seed_acts(today, patients, users, act_types, stats)
             self._seed_payments(patients, users, stats)
-            self._archive_flagged_patients(patients_spec, patients)
+            self._archive_flagged_patients(patients_spec, patients, users["admin_demo"])
             self._seed_appointments(today, patients, users, stats)
 
         self._write_summary(stats)
@@ -705,12 +705,13 @@ class Command(BaseCommand):
         self,
         patients_spec: tuple[dict, ...],
         patients: dict[str, Patient],
+        user: User,
     ) -> None:
         for spec in patients_spec:
             if spec["archive"]:
                 patient = patients[spec["key"]]
                 if not patient.is_archived:
-                    archive_patient(patient)
+                    archive_patient(patient, user)
 
     def _seed_appointments(
         self,

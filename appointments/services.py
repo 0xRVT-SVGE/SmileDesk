@@ -6,6 +6,8 @@ from django.db.models import Q
 from django.utils import timezone
 
 from accounts.models import User
+from audit.models import AuditLog
+from audit.services import log
 
 from .models import Appointment
 
@@ -135,6 +137,7 @@ def create_appointment(form, created_by: User) -> Appointment:
             appointment = form.save(commit=False)
             appointment.created_by = created_by
             appointment.save()
+            log(created_by, AuditLog.Action.APPOINTMENT_CREATED, appointment)
             return appointment
     except IntegrityError as exc:
         if _is_overlap_integrity_error(exc):
@@ -142,11 +145,13 @@ def create_appointment(form, created_by: User) -> Appointment:
         raise
 
 
-def update_appointment(form) -> Appointment:
+def update_appointment(form, user: User) -> Appointment:
     """Met à jour un rendez-vous en protégeant contre les chevauchements simultanés."""
     try:
         with transaction.atomic():
-            return form.save()
+            appointment = form.save()
+            log(user, AuditLog.Action.APPOINTMENT_UPDATED, appointment)
+            return appointment
     except IntegrityError as exc:
         if _is_overlap_integrity_error(exc):
             raise ValidationError(OVERLAP_ERROR_MESSAGE) from exc
@@ -154,13 +159,16 @@ def update_appointment(form) -> Appointment:
 
 
 def update_appointment_status(
-    appointment: Appointment, new_status: str
+    appointment: Appointment, new_status: str, user: User
 ) -> Appointment:
     """Met à jour le statut d'un rendez-vous en empêchant une réactivation sur un créneau occupé."""
     if new_status not in Appointment.Status.values:
         raise ValidationError("Statut de rendez-vous invalide.")
 
     previous_status = appointment.status
+    if new_status == previous_status:
+        return appointment
+
     is_reactivation = (
         previous_status == Appointment.Status.CANCELLED
         and new_status != Appointment.Status.CANCELLED
@@ -183,6 +191,7 @@ def update_appointment_status(
     try:
         with transaction.atomic():
             appointment.save(update_fields=["status"])
+            log(user, AuditLog.Action.APPOINTMENT_STATUS_CHANGED, appointment)
     except IntegrityError as exc:
         appointment.status = previous_status
         if _is_overlap_integrity_error(exc):

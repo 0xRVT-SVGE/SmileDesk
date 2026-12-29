@@ -3,6 +3,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from accounts.models import User
+from audit.models import AuditLog
+from audit.services import log
 
 from .models import PerformedAct
 
@@ -129,7 +131,9 @@ def create_performed_act(
         clinical_note=clinical_note or "",
     )
     act.full_clean()
-    act.save()
+    with transaction.atomic():
+        act.save()
+        log(dentist, AuditLog.Action.ACT_CREATED, act)
     return act
 
 
@@ -158,4 +162,5 @@ def cancel_performed_act(*, act_id: int, user, reason: str) -> PerformedAct:
         act.cancel_reason = cleaned_reason
         act.full_clean()
         act.save(update_fields=["cancelled_at", "cancelled_by", "cancel_reason"])
+        log(user, AuditLog.Action.ACT_CANCELLED, act)
         return act

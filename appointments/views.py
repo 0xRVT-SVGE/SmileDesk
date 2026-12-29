@@ -115,7 +115,7 @@ def appointment_edit(request, pk):
         form = AppointmentForm(request.POST, instance=appointment)
         if form.is_valid():
             try:
-                appointment = update_appointment(form)
+                appointment = update_appointment(form, request.user)
             except ValidationError as exc:
                 form.add_error(None, exc)
             else:
@@ -151,7 +151,7 @@ def appointment_status(request, pk):
         return _redirect_to_appointment_day(appointment)
 
     try:
-        update_appointment_status(appointment, new_status)
+        update_appointment_status(appointment, new_status, request.user)
     except ValidationError as exc:
         messages.error(request, " ".join(exc.messages))
     else:
