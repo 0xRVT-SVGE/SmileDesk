@@ -26,7 +26,6 @@
 - J6 (Binôme, `docs/readme`) : rédaction de `README.md` à partir du dépôt (prérequis, installation Windows, variables `.env` sans secrets, `createsuperuser`, `seed_demo`, tests, sauvegarde/restauration, limites connues) et test réel de `scripts/backup.ps1` / `scripts/restore.ps1` sur une base PostgreSQL vide réussi sous Windows (note ajoutée sur `powershell -ExecutionPolicy Bypass -File` et la création préalable de la base cible vide ; aucune migration)
 
 ## En cours
-- Modèle `appointments.Appointment`, pages liste/création/édition/statuts, `seed_demo`, restauration testée et `README.md` prêts ; restent à faire : vue semaine et revue des droits
 - Restent à faire : restauration testée, reçu non fiscal et RDV depuis la fiche (binôme)
 
 ## Bugs
