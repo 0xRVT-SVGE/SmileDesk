@@ -17,19 +17,25 @@
 - J3 (Binôme, `feature/appointments-pages`, fusionné PR #15) : pages `/appointments/` (liste du jour, paramètre `date` aujourd'hui par défaut, date invalide sans 500, filtre dentiste, patient archivé affiché « (archivé) » sans lien) et `/appointments/new/` (`AppointmentForm` avec `duration` >= 1 et 30 min par défaut, `end` calculé, `created_by` forcé, chevauchement vérifié dans `clean()` + `IntegrityError` gérée dans `transaction.atomic`), `@role_required(DENTIST, SECRETARY)` partout, templates `appointments/appointment_list.html` et `appointments/appointment_form.html`, 10 tests ajoutés (aucune migration)
 - J6 (Mourad, `fix/robustesse`) : `backups/` ajouté au `.gitignore`, script `static/js/prevent-double-submit.js` chargé par `base.html` pour éviter le double envoi des formulaires POST (réactivation sur `pageshow`), redirection vers la fiche patient après modification, mise à jour `docs/STATUS.md` et `docs/DECISIONS.md` (aucune migration)
 - J5 (Mourad, `feature/seed-demo`) : commande `manage.py seed_demo` dans `accounts/management/commands/seed_demo.py` (4 comptes fictifs dont 2 dentistes, 1 secrétaire et 1 admin technique ; 10 types d'actes dont 1 inactif ; 10 patients fictifs dont 1 archivé et cas allergie/soldes variés ; 17 actes réalisés dont 1 annulé et 11 paiements dont 1 annulé créés via les services ; 19 RDV datés par rapport à aujourd'hui et dans la semaine sans chevauchement ; refusée si `DEBUG=False`, mots de passe demandés via `getpass` et validés sans jamais être écrits dans le code, relançable sans doublons, transaction atomique), 6 tests ajoutés dans `accounts/tests.py` (131 tests OK, aucune migration)
-- J4 (Binôme, `feature/appointments-edit`) : modification `/appointments/<id>/edit/` (mêmes règles que la création, durée préremplie, patient actuel conservé même archivé, exclusion de soi et des RDV annulés du contrôle de chevauchement, `status`/`created_by` préservés, `IntegrityError` gérée) et changement de statut `POST /appointments/<id>/status/` (`GET` refusé 405, `AppointmentStatusForm`, blocage de la réactivation sur créneau occupé avec message clair sans 500), `@role_required(DENTIST, SECRETARY)` partout, actions ajoutées dans `appointments/appointment_list.html`, lien « Annuler » contextualisé dans `appointments/appointment_form.html`, 13 tests ajoutés (32 tests `appointments` OK ; 144 tests OK au total, aucune migration)
+- J4 (Mourad, `feature/appointments-edit`, fusionné PR #18) : modification `/appointments/<id>/edit/` (mêmes règles que la création, durée préremplie, patient actuel conservé même archivé, exclusion de soi et des RDV annulés du contrôle de chevauchement, `status`/`created_by` préservés, `IntegrityError` gérée) et changement de statut `POST /appointments/<id>/status/` (`GET` refusé 405, `AppointmentStatusForm`, blocage de la réactivation sur créneau occupé avec message clair sans 500), `@role_required(DENTIST, SECRETARY)` partout, actions ajoutées dans `appointments/appointment_list.html`, lien « Annuler » contextualisé dans `appointments/appointment_form.html`, 13 tests ajoutés (32 tests `appointments` OK ; 144 tests OK au total, aucune migration)
+- J6 (Mourad, `fix/agenda`) : correction des 5 bugs agenda/`seed_demo` (fin remise à `None` quand non calculable dans `AppointmentForm.clean()`, `max_value=480` sur la durée, dates bornées à `2000-2100` pour `parse_agenda_date()` et `AppointmentForm.clean_start()`, retrait de `date` dans la recherche de doublon des actes de `seed_demo`, exclusion des dentistes `is_active=False` dans `get_dentists()` sauf le dentiste actuel en édition), 5 tests ajoutés (149 tests OK, aucune migration)
 
 ## En cours
-- Modèle `appointments.Appointment`, pages liste/création/édition/statuts et `seed_demo` prêts ; restent à faire : vue semaine, revue des droits, restauration testée et README
+- Correctifs `fix/agenda` prêts ; restent à faire : vue semaine, audit, revue des droits (Mourad), restauration testée, README, reçu non fiscal et RDV depuis la fiche (binôme)
 
 ## Bugs
-- Aucun bug bloquant connu (`/appointments/` est en place depuis la fusion de `feature/appointments-pages`)
+- Corrigés sur `fix/agenda` :
+  - Modification d'un RDV avec durée vide ou 0 et début après l'ancienne fin → erreur 500 (`ValueError: no field named 'end'`)
+  - Durée sans borne maximale → erreur 500 sur valeur énorme, `100000` minutes acceptée (bornée à `480`)
+  - Dates hors `2000-2100` (`/appointments/?date=9999-12-31`, `0001-01-01`) → erreur 500 (traitées comme invalides et refusées pour le début d'un RDV)
+  - `seed_demo` relancée un autre jour → duplication des actes et soldes faussés (`date` retirée du filtre de doublon)
+  - `get_dentists()` incluait les comptes désactivés (`is_active=False`, désormais exclus sauf le dentiste actuel du RDV modifié)
 
-## Qui fait quoi (répartition v3 du 29/12)
+## Qui fait quoi (répartition v4 du 29/12)
 | Module | Mourad | Binôme |
 |---|---|---|
-| Déjà fusionné | Setup, patients, comptes, actes, paiements, sauvegarde, modèle RDV (`feature/appointments`) | Template de base, RDV liste et création (`feature/appointments-pages`) |
-| Reste à faire | Vue semaine (`feature/agenda-week`), revue des droits (`seed_demo` prêt sur `feature/seed-demo`) | Restauration testée, README (`docs/readme`) (`feature/appointments-edit` prêt) |
+| Déjà fusionné | Setup, patients, comptes, actes, paiements, sauvegarde, modèle RDV (`feature/appointments`), `seed_demo` (`feature/seed-demo`), modification et statuts RDV (`feature/appointments-edit`, PR #18) | Template de base, RDV liste et création (`feature/appointments-pages`, PR #15) |
+| Reste à faire | `fix/agenda`, vue semaine (`feature/agenda-week`), audit, revue des droits | Restauration testée, README (`docs/readme`), reçu non fiscal, RDV depuis la fiche |
 | 01/01 | Ensemble : recette, marge | Ensemble : recette, marge |
 
 ## Catalogue
@@ -45,10 +51,14 @@ Le catalogue des actes est géré dans `/admin/` (déjà fait).
 - [x] Mourad : paiements (`feature/payments`)
 - [x] Mourad : sauvegarde (`feature/backup`)
 - [x] Mourad : modèle RDV (`feature/appointments`, fusionné PR #14)
-- [x] Mourad : données de démo (`feature/seed-demo`)
+- [x] Mourad : données de démo (`feature/seed-demo`, fusionné PR #17)
+- [x] Mourad : modification et statuts (`feature/appointments-edit`, fusionné PR #18)
+- [x] Mourad : corrections agenda et `seed_demo` (`fix/agenda`)
 - [ ] Mourad : vue semaine (`feature/agenda-week`)
+- [ ] Mourad : audit
 - [ ] Mourad : revue des droits et tests de sécurité
 - [x] Binôme : liste et création (`feature/appointments-pages`, fusionné PR #15)
-- [x] Binôme : modification et statuts (`feature/appointments-edit`)
 - [ ] Binôme : restauration testée et README (`docs/readme`)
+- [ ] Binôme : reçu non fiscal
+- [ ] Binôme : RDV depuis la fiche patient
 - [ ] Optionnel : demander Copilot Student

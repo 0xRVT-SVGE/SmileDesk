@@ -419,6 +419,54 @@ class SeedDemoCommandTests(TestCase):
 
     @override_settings(DEBUG=True)
     @patch("accounts.management.commands.seed_demo.getpass.getpass")
+    def test_idempotent_acts_and_balances_when_run_next_day(self, mock_getpass):
+        mock_getpass.side_effect = self._mock_passwords()
+        day1 = timezone.localdate()
+        day2 = day1 + timedelta(days=1)
+
+        with patch(
+            "accounts.management.commands.seed_demo.timezone.localdate",
+            return_value=day1,
+        ):
+            call_command("seed_demo", stdout=StringIO())
+
+        counts_day1 = (
+            User.objects.count(),
+            ActType.objects.count(),
+            Patient.objects.count(),
+            PerformedAct.objects.count(),
+            Payment.objects.count(),
+        )
+        balances_day1 = {
+            patient.pk: balance(patient) for patient in Patient.objects.all()
+        }
+
+        mock_getpass.reset_mock()
+        mock_getpass.side_effect = AssertionError(
+            "Ne doit pas redemander les mots de passe"
+        )
+        with patch(
+            "accounts.management.commands.seed_demo.timezone.localdate",
+            return_value=day2,
+        ):
+            call_command("seed_demo", stdout=StringIO())
+
+        mock_getpass.assert_not_called()
+        counts_day2 = (
+            User.objects.count(),
+            ActType.objects.count(),
+            Patient.objects.count(),
+            PerformedAct.objects.count(),
+            Payment.objects.count(),
+        )
+        balances_day2 = {
+            patient.pk: balance(patient) for patient in Patient.objects.all()
+        }
+        self.assertEqual(counts_day1, counts_day2)
+        self.assertEqual(balances_day1, balances_day2)
+
+    @override_settings(DEBUG=True)
+    @patch("accounts.management.commands.seed_demo.getpass.getpass")
     def test_rejects_mismatched_password_without_creating_data(self, mock_getpass):
         mock_getpass.side_effect = ["DemoSeed!0x9qZ", "Different!999Z"]
 

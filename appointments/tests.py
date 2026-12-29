@@ -14,7 +14,11 @@ from accounts.models import User
 from patients.models import Patient
 
 from .models import Appointment
-from .services import OVERLAP_ERROR_MESSAGE, REACTIVATION_OVERLAP_ERROR_MESSAGE
+from .services import (
+    OVERLAP_ERROR_MESSAGE,
+    REACTIVATION_OVERLAP_ERROR_MESSAGE,
+    get_dentists,
+)
 
 ALGIERS = ZoneInfo("Africa/Algiers")
 
@@ -457,6 +461,66 @@ class AppointmentViewsTests(TestCase):
         self.assertContains(response, OVERLAP_ERROR_MESSAGE)
         self.assertEqual(Appointment.objects.count(), 0)
 
+    def test_create_rejects_duration_above_max_without_500(self):
+        start_str = f"{self.today.isoformat()}T14:00"
+        self.client.force_login(self.secretary)
+
+        for bad_duration in ("481", "100000", "999999999999"):
+            with self.subTest(duration=bad_duration):
+                response = self.client.post(
+                    self.create_url,
+                    {
+                        "patient": self.patient.pk,
+                        "dentist": self.dentist_a.pk,
+                        "start": start_str,
+                        "duration": bad_duration,
+                        "reason": "Durée excessive",
+                    },
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("duration", response.context["form"].errors)
+                self.assertEqual(Appointment.objects.count(), 0)
+
+        ok_response = self.client.post(
+            self.create_url,
+            {
+                "patient": self.patient.pk,
+                "dentist": self.dentist_a.pk,
+                "start": start_str,
+                "duration": "480",
+                "reason": "Durée maximale",
+            },
+        )
+        self.assertEqual(ok_response.status_code, 302)
+        self.assertEqual(Appointment.objects.count(), 1)
+
+    def test_dates_outside_2000_2100_rejected_without_500(self):
+        today_appt = self._make_appt(reason="RDV du jour")
+        self.client.force_login(self.secretary)
+
+        for bad_date in ("0001-01-01", "1999-12-31", "2101-01-01", "9999-12-31"):
+            with self.subTest(agenda_date=bad_date):
+                response = self.client.get(self.list_url, {"date": bad_date})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context["selected_date"], self.today)
+                self.assertContains(response, today_appt.reason)
+                self.assertContains(response, "Date invalide")
+
+            with self.subTest(start_date=bad_date):
+                response = self.client.post(
+                    self.create_url,
+                    {
+                        "patient": self.patient.pk,
+                        "dentist": self.dentist_a.pk,
+                        "start": f"{bad_date}T09:00",
+                        "duration": "30",
+                        "reason": "Hors plage",
+                    },
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("start", response.context["form"].errors)
+                self.assertEqual(Appointment.objects.count(), 1)
+
 
 class AppointmentEditAndStatusTests(TestCase):
     def setUp(self):
@@ -860,3 +924,116 @@ class AppointmentEditAndStatusTests(TestCase):
         self.assertContains(response, REACTIVATION_OVERLAP_ERROR_MESSAGE)
         cancelled.refresh_from_db()
         self.assertEqual(cancelled.status, Appointment.Status.CANCELLED)
+
+    def test_edit_with_empty_or_zero_duration_and_start_after_old_end_no_500(self):
+        self.client.force_login(self.secretary)
+        original_start = self.appt.start
+        original_end = self.appt.end
+        later_start = (self.appt.end + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
+
+        for bad_duration in ("", "0"):
+            with self.subTest(duration=bad_duration):
+                response = self.client.post(
+                    self.edit_url,
+                    {
+                        "patient": self.patient.pk,
+                        "dentist": self.dentist_a.pk,
+                        "start": later_start,
+                        "duration": bad_duration,
+                        "reason": "Test durée invalide",
+                    },
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(response.context["form"].is_valid())
+                self.assertIn("duration", response.context["form"].errors)
+                self.appt.refresh_from_db()
+                self.assertEqual(self.appt.start, original_start)
+                self.assertEqual(self.appt.end, original_end)
+
+    def test_get_dentists_excludes_inactive_except_current_on_edit(self):
+        inactive_dentist = User.objects.create_user(
+            username="dr_inactif_1",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Inactif",
+            last_name="Un",
+            is_active=False,
+        )
+        other_inactive = User.objects.create_user(
+            username="dr_inactif_2",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Inactif",
+            last_name="Deux",
+            is_active=False,
+        )
+        inactive_appt = self._make_appt(
+            dentist=inactive_dentist,
+            hour=11,
+            minute=0,
+            duration=30,
+            reason="RDV dentiste désactivé",
+        )
+        edit_url = reverse("appointments:edit", args=[inactive_appt.pk])
+        create_url = reverse("appointments:create")
+        self.client.force_login(self.secretary)
+
+        # Exclus de get_dentists(), du filtre agenda et de la création
+        qs = list(get_dentists())
+        self.assertNotIn(inactive_dentist, qs)
+        self.assertNotIn(other_inactive, qs)
+
+        list_response = self.client.get(self.list_url)
+        self.assertNotIn(inactive_dentist, list(list_response.context["dentists"]))
+
+        create_get = self.client.get(create_url)
+        create_dentists = list(create_get.context["form"].fields["dentist"].queryset)
+        self.assertNotIn(inactive_dentist, create_dentists)
+        self.assertNotIn(other_inactive, create_dentists)
+
+        create_post = self.client.post(
+            create_url,
+            {
+                "patient": self.patient.pk,
+                "dentist": inactive_dentist.pk,
+                "start": f"{self.today.isoformat()}T12:00",
+                "duration": "30",
+                "reason": "Création refusée",
+            },
+        )
+        self.assertEqual(create_post.status_code, 200)
+        self.assertIn("dentist", create_post.context["form"].errors)
+
+        # En édition : le dentiste actuel désactivé reste proposé et accepté, l'autre non
+        edit_get = self.client.get(edit_url)
+        edit_dentists = list(edit_get.context["form"].fields["dentist"].queryset)
+        self.assertIn(inactive_dentist, edit_dentists)
+        self.assertNotIn(other_inactive, edit_dentists)
+
+        ok_post = self.client.post(
+            edit_url,
+            {
+                "patient": self.patient.pk,
+                "dentist": inactive_dentist.pk,
+                "start": f"{self.today.isoformat()}T11:00",
+                "duration": "30",
+                "reason": "Motif mis à jour",
+            },
+        )
+        self.assertEqual(ok_post.status_code, 302)
+        inactive_appt.refresh_from_db()
+        self.assertEqual(inactive_appt.dentist, inactive_dentist)
+        self.assertEqual(inactive_appt.reason, "Motif mis à jour")
+
+        bad_post = self.client.post(
+            edit_url,
+            {
+                "patient": self.patient.pk,
+                "dentist": other_inactive.pk,
+                "start": f"{self.today.isoformat()}T11:00",
+                "duration": "30",
+                "reason": "Autre inactif",
+            },
+        )
+        self.assertEqual(bad_post.status_code, 200)
+        self.assertIn("dentist", bad_post.context["form"].errors)

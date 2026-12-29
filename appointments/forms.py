@@ -6,15 +6,23 @@ from django.db.models import Q
 from patients.models import Patient
 
 from .models import Appointment
-from .services import OVERLAP_ERROR_MESSAGE, get_dentists
+from .services import (
+    MAX_AGENDA_YEAR,
+    MIN_AGENDA_YEAR,
+    OVERLAP_ERROR_MESSAGE,
+    get_dentists,
+)
 
 
 class AppointmentForm(forms.ModelForm):
     duration = forms.IntegerField(
         label="Durée (minutes)",
         min_value=1,
+        max_value=480,
         initial=30,
-        widget=forms.NumberInput(attrs={"class": "form-control", "min": "1"}),
+        widget=forms.NumberInput(
+            attrs={"class": "form-control", "min": "1", "max": "480"}
+        ),
     )
 
     class Meta:
@@ -39,7 +47,14 @@ class AppointmentForm(forms.ModelForm):
         else:
             self.fields["patient"].queryset = Patient.objects.filter(is_archived=False)
         self.fields["patient"].empty_label = "— Choisir un patient —"
-        self.fields["dentist"].queryset = get_dentists()
+        include_dentist_id = (
+            self.instance.dentist_id
+            if self.instance.pk and self.instance.dentist_id
+            else None
+        )
+        self.fields["dentist"].queryset = get_dentists(
+            include_dentist_id=include_dentist_id
+        )
         self.fields["dentist"].empty_label = "— Choisir un dentiste —"
         self.fields["start"].input_formats = [
             "%Y-%m-%dT%H:%M",
@@ -53,6 +68,14 @@ class AppointmentForm(forms.ModelForm):
             if duration_minutes >= 1:
                 self.initial.setdefault("duration", duration_minutes)
 
+    def clean_start(self):
+        start = self.cleaned_data.get("start")
+        if start is not None and not (MIN_AGENDA_YEAR <= start.year <= MAX_AGENDA_YEAR):
+            raise forms.ValidationError(
+                f"La date du rendez-vous doit être comprise entre {MIN_AGENDA_YEAR} et {MAX_AGENDA_YEAR}."
+            )
+        return start
+
     def clean(self):
         cleaned_data = super().clean()
         dentist = cleaned_data.get("dentist")
@@ -60,6 +83,7 @@ class AppointmentForm(forms.ModelForm):
         duration = cleaned_data.get("duration")
 
         if not start or not duration:
+            self.instance.end = None
             return cleaned_data
 
         end = start + timedelta(minutes=duration)
