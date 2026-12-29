@@ -23,8 +23,11 @@
 - J6 (Mourad, `feature/audit`) : nouvelle app `audit` (`AuditLog` avec `user` en `PROTECT`, `action`, `object_type`, `object_id`, `created_at`, index `(object_type, object_id)`, sans donnée médicale/note/motif), migration `audit/0001_initial`, `audit.services.log(user, action, obj)` appelée dans `transaction.atomic()` pour les 10 événements (patient créé/modifié/archivé, acte créé/annulé, paiement créé/annulé, RDV créé/modifié/statut changé), `AuditLogAdmin` en lecture seule (ni ajout, ni modification, ni suppression), `create_patient`/`update_patient` sortis de `patients/views.py`, `archive_patient(patient, user)` mis à jour dans `patients/views.py` et `seed_demo.py`, `update_appointment`/`update_appointment_status` mis à jour avec `user`, mise à jour `docs/ARCHITECTURE.md`, 12 tests ajoutés (168 tests OK)
 - J6 (Mourad, revue des droits et sécurité) : matrice exhaustive `accounts/test_permissions_matrix.py` (17 routes × 4 profils + `staff_no_role`, inventaire via `get_resolver()`, absence d'effet de bord/AuditLog sur POST refusé, absence de note clinique en HTML/contexte/SQL pour la secrétaire, verrouillage serveur `allergies`/`medical_history`, vérification `/admin/` sans exposition métier), `accounts/middleware.py` (`AdminAccessMiddleware` : 403 sur `/admin/` pour utilisateurs connectés non `is_staff`, `/admin/` anonyme géré par Django Admin), `CancelActForm.reason` en liste de choix administratifs prédéfinis (`CANCEL_ACT_REASON_CHOICES`, `<select>` dans `care/_patient_acts.html`), tests `care` et `audit` ajustés (176 tests OK sur le run initial puis 82/82 tests ciblés OK après corrections, aucun modèle ni migration)
 
+- J6 (Binôme, `docs/readme`) : rédaction de `README.md` à partir du dépôt (prérequis, installation Windows, variables `.env` sans secrets, `createsuperuser`, `seed_demo`, tests, sauvegarde/restauration, limites connues) et test réel de `scripts/backup.ps1` / `scripts/restore.ps1` sur une base PostgreSQL vide réussi sous Windows (note ajoutée sur `powershell -ExecutionPolicy Bypass -File` et la création préalable de la base cible vide ; aucune migration)
+
 ## En cours
-- Restent à faire : restauration testée, README, reçu non fiscal et RDV depuis la fiche (binôme)
+- Modèle `appointments.Appointment`, pages liste/création/édition/statuts, `seed_demo`, restauration testée et `README.md` prêts ; restent à faire : vue semaine et revue des droits
+- Restent à faire : restauration testée, reçu non fiscal et RDV depuis la fiche (binôme)
 
 ## Bugs
 - Corrigés sur `fix/agenda` :
@@ -61,7 +64,9 @@ Le catalogue des actes est géré dans `/admin/` (déjà fait).
 - [x] Mourad : audit
 - [x] Mourad : revue des droits et tests de sécurité
 - [x] Binôme : liste et création (`feature/appointments-pages`, fusionné PR #15)
-- [ ] Binôme : restauration testée et README (`docs/readme`)
+- [x] Binôme : modification et statuts (`feature/appointments-edit`)
+- [x] Binôme : restauration testée (`scripts/backup.ps1` / `scripts/restore.ps1` sur base vide sous Windows)
+- [x] Binôme : rédaction de `README.md` (`docs/readme`)
 - [ ] Binôme : reçu non fiscal
 - [ ] Binôme : RDV depuis la fiche patient
 - [ ] Optionnel : demander Copilot Student
