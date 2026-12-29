@@ -1,0 +1,78 @@
+from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_http_methods, require_POST
+
+from accounts.decorators import role_required
+from accounts.models import User
+from patients.models import Patient
+
+from .forms import CancelPaymentForm, PaymentForm
+from .models import Payment
+from .services import cancel_payment, create_payment
+
+
+@role_required(User.Role.DENTIST, User.Role.SECRETARY)
+@require_http_methods(["GET", "POST"])
+def payment_create(request, patient_id):
+    patient = get_object_or_404(Patient, pk=patient_id, is_archived=False)
+
+    if request.method == "POST":
+        form = PaymentForm(request.POST)
+        if form.is_valid():
+            try:
+                payment = create_payment(
+                    patient=patient,
+                    received_by=request.user,
+                    amount=form.cleaned_data["amount"],
+                    method=form.cleaned_data["method"],
+                )
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                messages.success(
+                    request,
+                    f"Le paiement de {payment.amount} DA a été enregistré.",
+                )
+                return redirect("patients:detail", pk=patient.pk)
+    else:
+        form = PaymentForm()
+
+    return render(
+        request,
+        "payments/payment_form.html",
+        {"form": form, "patient": patient},
+    )
+
+
+@role_required(User.Role.DENTIST)
+@require_POST
+def payment_cancel(request, pk):
+    payment = get_object_or_404(
+        Payment,
+        pk=pk,
+        patient__is_archived=False,
+    )
+    form = CancelPaymentForm(request.POST)
+    if not form.is_valid():
+        error_text = " ".join(
+            error for errors in form.errors.values() for error in errors
+        )
+        messages.error(request, error_text)
+        return redirect("patients:detail", pk=payment.patient_id)
+
+    try:
+        cancel_payment(
+            payment_id=payment.pk,
+            user=request.user,
+            reason=form.cleaned_data["reason"],
+        )
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+    else:
+        messages.success(
+            request,
+            f"Le paiement de {payment.amount} DA a été annulé.",
+        )
+
+    return redirect("patients:detail", pk=payment.patient_id)

@@ -5,6 +5,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from accounts.decorators import role_required
 from accounts.models import User
 from care.services import get_patient_acts
+from payments.services import balance, get_patient_payments
 
 from .models import Patient
 from .services import archive_patient, get_patient_form_class, search_patients
@@ -28,7 +29,10 @@ def patient_detail(request, pk):
     patient = get_object_or_404(Patient, pk=pk, is_archived=False)
     show_clinical_notes = request.user.role == User.Role.DENTIST
     can_manage_acts = request.user.role == User.Role.DENTIST
+    can_cancel_payments = request.user.role == User.Role.DENTIST
     acts = get_patient_acts(patient, request.user)
+    payments = get_patient_payments(patient)
+    patient_balance = balance(patient)
     return render(
         request,
         "patients/patient_detail.html",
@@ -37,6 +41,10 @@ def patient_detail(request, pk):
             "acts": acts,
             "show_clinical_notes": show_clinical_notes,
             "can_manage_acts": can_manage_acts,
+            "payments": payments,
+            "patient_balance": patient_balance,
+            "patient_balance_abs": abs(patient_balance),
+            "can_cancel_payments": can_cancel_payments,
         },
     )
 
