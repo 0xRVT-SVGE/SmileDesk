@@ -1,11 +1,26 @@
+from datetime import timedelta
+from decimal import Decimal
+from io import StringIO
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.management import CommandError, call_command
 from django.http import HttpResponse
-from django.test import Client, RequestFactory, TestCase
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
+
+from appointments.models import Appointment
+from care.models import ActType, PerformedAct
+from care.services import cancel_performed_act, create_performed_act
+from patients.models import Patient
+from payments.models import Payment
+from payments.services import balance, cancel_payment, create_payment
 
 from .decorators import role_required
+from .management.commands import seed_demo
 from .models import User
 
 TEST_PASSWORD = "test-password-123!"
@@ -229,3 +244,197 @@ class RoleRequiredDecoratorTests(TestCase):
         response = view(self._make_request(AnonymousUser(), path="/protected/"))
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response["Location"], "/login/?next=/protected/")
+
+
+class SeedDemoCommandTests(TestCase):
+    def _mock_passwords(self):
+        values = []
+        for idx in range(len(seed_demo.ACCOUNTS_SPEC)):
+            pwd = f"DemoSeed!{idx}x9qZ"
+            values.extend([pwd, pwd])
+        return values
+
+    @override_settings(DEBUG=False)
+    @patch("accounts.management.commands.seed_demo.getpass.getpass")
+    def test_refused_when_debug_false(self, mock_getpass):
+        with self.assertRaises(CommandError):
+            call_command("seed_demo", stdout=StringIO())
+
+        mock_getpass.assert_not_called()
+        self.assertEqual(User.objects.count(), 0)
+        self.assertEqual(ActType.objects.count(), 0)
+        self.assertEqual(Patient.objects.count(), 0)
+        self.assertEqual(PerformedAct.objects.count(), 0)
+        self.assertEqual(Payment.objects.count(), 0)
+        self.assertEqual(Appointment.objects.count(), 0)
+
+    @override_settings(DEBUG=True)
+    @patch("accounts.management.commands.seed_demo.getpass.getpass")
+    def test_creates_expected_demo_data_without_overlap(self, mock_getpass):
+        mock_getpass.side_effect = self._mock_passwords()
+        out = StringIO()
+
+        call_command("seed_demo", stdout=out)
+
+        self.assertEqual(User.objects.count(), len(seed_demo.ACCOUNTS_SPEC))
+        self.assertEqual(
+            User.objects.filter(role=User.Role.DENTIST).count(), 2
+        )
+        self.assertEqual(
+            User.objects.filter(role=User.Role.SECRETARY).count(), 1
+        )
+        admin = User.objects.get(username="admin_demo")
+        self.assertTrue(admin.is_superuser)
+        self.assertEqual(admin.role, "")
+        self.assertTrue(admin.check_password("DemoSeed!3x9qZ"))
+        self.assertNotIn("DemoSeed!", out.getvalue())
+
+        self.assertEqual(ActType.objects.count(), len(seed_demo.ACT_TYPES_SPEC))
+        self.assertEqual(ActType.objects.filter(is_active=False).count(), 1)
+        self.assertEqual(Patient.objects.count(), 10)
+        self.assertEqual(Patient.objects.filter(is_archived=True).count(), 1)
+        self.assertTrue(Patient.objects.exclude(allergies="").exists())
+
+        self.assertEqual(PerformedAct.objects.count(), 17)
+        self.assertEqual(
+            PerformedAct.objects.filter(cancelled_at__isnull=False).count(), 1
+        )
+        self.assertEqual(Payment.objects.count(), 11)
+        self.assertEqual(
+            Payment.objects.filter(cancelled_at__isnull=False).count(), 1
+        )
+
+        # Soldes variés : reste dû, soldé, avance
+        khelifi = Patient.objects.get(last_name="Khelifi", first_name="Amine")
+        boudiaf = Patient.objects.get(last_name="Boudiaf", first_name="Meriem")
+        cherif = Patient.objects.get(last_name="Cherif", first_name="Youssef")
+        haddad = Patient.objects.get(last_name="Haddad", first_name="Ines")
+        self.assertEqual(balance(khelifi), Decimal("5000.00"))
+        self.assertEqual(balance(boudiaf), Decimal("0.00"))
+        self.assertEqual(balance(cherif), Decimal("-8500.00"))
+        self.assertEqual(balance(haddad), Decimal("0.00"))
+
+        today = timezone.localdate()
+        self.assertEqual(Appointment.objects.count(), len(seed_demo.APPOINTMENTS_SPEC))
+        today_appointments = [
+            appt
+            for appt in Appointment.objects.all()
+            if timezone.localtime(appt.start).date() == today
+        ]
+        self.assertGreaterEqual(len(today_appointments), 5)
+
+        week_appointments = [
+            appt
+            for appt in Appointment.objects.all()
+            if today <= timezone.localtime(appt.start).date() <= today + timedelta(days=6)
+        ]
+        self.assertGreater(len(week_appointments), len(today_appointments))
+
+        archived_patient = Patient.objects.get(is_archived=True)
+        self.assertTrue(
+            Appointment.objects.filter(patient=archived_patient).exists()
+        )
+
+        # Aucun chevauchement entre RDV actifs d'un même dentiste
+        for dentist in User.objects.filter(role=User.Role.DENTIST):
+            active = list(
+                Appointment.objects.filter(dentist=dentist)
+                .exclude(status=Appointment.Status.CANCELLED)
+                .order_by("start")
+            )
+            for appt in active:
+                self.assertGreater(appt.end, appt.start)
+            for prev, curr in zip(active, active[1:]):
+                self.assertLessEqual(prev.end, curr.start)
+
+    @override_settings(DEBUG=True)
+    @patch("accounts.management.commands.seed_demo.getpass.getpass")
+    @patch(
+        "accounts.management.commands.seed_demo.cancel_payment",
+        wraps=cancel_payment,
+    )
+    @patch(
+        "accounts.management.commands.seed_demo.create_payment",
+        wraps=create_payment,
+    )
+    @patch(
+        "accounts.management.commands.seed_demo.cancel_performed_act",
+        wraps=cancel_performed_act,
+    )
+    @patch(
+        "accounts.management.commands.seed_demo.create_performed_act",
+        wraps=create_performed_act,
+    )
+    def test_uses_services_for_acts_and_payments(
+        self,
+        mock_create_act,
+        mock_cancel_act,
+        mock_create_payment,
+        mock_cancel_payment,
+        mock_getpass,
+    ):
+        mock_getpass.side_effect = self._mock_passwords()
+
+        call_command("seed_demo", stdout=StringIO())
+
+        self.assertEqual(mock_create_act.call_count, 17)
+        self.assertEqual(mock_cancel_act.call_count, 1)
+        self.assertEqual(mock_create_payment.call_count, 11)
+        self.assertEqual(mock_cancel_payment.call_count, 1)
+
+    @override_settings(DEBUG=True)
+    @patch("accounts.management.commands.seed_demo.getpass.getpass")
+    def test_idempotent_on_second_run(self, mock_getpass):
+        mock_getpass.side_effect = self._mock_passwords()
+        call_command("seed_demo", stdout=StringIO())
+
+        counts_after_first = (
+            User.objects.count(),
+            ActType.objects.count(),
+            Patient.objects.count(),
+            PerformedAct.objects.count(),
+            Payment.objects.count(),
+            Appointment.objects.count(),
+        )
+        password_hash = User.objects.get(username="dr_amrani").password
+
+        mock_getpass.reset_mock()
+        mock_getpass.side_effect = AssertionError("Ne doit pas redemander les mots de passe")
+        call_command("seed_demo", stdout=StringIO())
+
+        mock_getpass.assert_not_called()
+        counts_after_second = (
+            User.objects.count(),
+            ActType.objects.count(),
+            Patient.objects.count(),
+            PerformedAct.objects.count(),
+            Payment.objects.count(),
+            Appointment.objects.count(),
+        )
+        self.assertEqual(counts_after_first, counts_after_second)
+        self.assertEqual(
+            User.objects.get(username="dr_amrani").password,
+            password_hash,
+        )
+
+    @override_settings(DEBUG=True)
+    @patch("accounts.management.commands.seed_demo.getpass.getpass")
+    def test_rejects_mismatched_password_without_creating_data(self, mock_getpass):
+        mock_getpass.side_effect = ["DemoSeed!0x9qZ", "Different!999Z"]
+
+        with self.assertRaises(CommandError):
+            call_command("seed_demo", stdout=StringIO())
+
+        self.assertEqual(User.objects.count(), 0)
+        self.assertEqual(Patient.objects.count(), 0)
+
+    @override_settings(DEBUG=True)
+    @patch("accounts.management.commands.seed_demo.getpass.getpass")
+    def test_rejects_weak_password_without_creating_data(self, mock_getpass):
+        mock_getpass.side_effect = ["1234", "1234"]
+
+        with self.assertRaises(CommandError):
+            call_command("seed_demo", stdout=StringIO())
+
+        self.assertEqual(User.objects.count(), 0)
+        self.assertEqual(Patient.objects.count(), 0)
