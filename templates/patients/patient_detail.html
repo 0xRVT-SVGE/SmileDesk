@@ -85,6 +85,8 @@
 
 {% include "care/_patient_acts.html" %}
 
+{% include "payments/_patient_payments.html" %}
+
 <div class="modal fade"
      id="archivePatientModal"
      tabindex="-1"
@@ -106,6 +108,15 @@
                     Voulez-vous archiver le patient <strong>{{ patient }}</strong> ?
                     Il n'apparaîtra plus dans la liste active, mais son historique sera conservé.
                 </p>
+                {% if patient_balance > 0 %}
+                    <div class="alert alert-warning mt-3 mb-0" role="alert">
+                        Attention : ce patient a un reste dû de <strong>{{ patient_balance }} DA</strong>.
+                    </div>
+                {% elif patient_balance < 0 %}
+                    <div class="alert alert-warning mt-3 mb-0" role="alert">
+                        Attention : ce patient dispose d'une avance de <strong>{{ patient_balance_abs }} DA</strong>.
+                    </div>
+                {% endif %}
             </div>
             <div class="modal-footer">
                 <button type="button"

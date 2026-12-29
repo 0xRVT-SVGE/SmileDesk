@@ -1,0 +1,133 @@
+<section class="card shadow-sm mt-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <h2 class="h5 mb-0">Paiements</h2>
+            {% if patient_balance > 0 %}
+                <span class="badge text-bg-warning">Reste dû : {{ patient_balance }} DA</span>
+            {% elif patient_balance < 0 %}
+                <span class="badge text-bg-info">Avance : {{ patient_balance_abs }} DA</span>
+            {% else %}
+                <span class="badge text-bg-success">Soldé : 0,00 DA</span>
+            {% endif %}
+        </div>
+        <a href="{% url 'payments:create' patient.pk %}" class="btn btn-primary btn-sm">
+            Nouveau paiement
+        </a>
+    </div>
+    <div class="card-body">
+        {% if payments %}
+            <div class="table-responsive">
+                <table class="table table-striped table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Mode</th>
+                            <th>Encaissé par</th>
+                            <th class="text-end">Montant</th>
+                            <th>Statut</th>
+                            {% if can_cancel_payments %}
+                                <th class="text-end">Actions</th>
+                            {% endif %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for payment in payments %}
+                            <tr>
+                                <td class="text-nowrap">{{ payment.paid_at|date:"d/m/Y H:i" }}</td>
+                                <td>{{ payment.get_method_display }}</td>
+                                <td>{{ payment.received_by.get_full_name|default:payment.received_by.username }}</td>
+                                <td class="text-end text-nowrap">{{ payment.amount }} DA</td>
+                                <td>
+                                    {% if payment.is_cancelled %}
+                                        <span class="badge text-bg-secondary">Annulé</span>
+                                        <div class="small text-muted mt-1">
+                                            {% if payment.cancel_reason %}{{ payment.cancel_reason }}{% endif %}
+                                            {% if payment.cancelled_by or payment.cancelled_at %}
+                                                <div>
+                                                    {% if payment.cancelled_by %}{{ payment.cancelled_by.get_full_name|default:payment.cancelled_by.username }}{% endif %}{% if payment.cancelled_by and payment.cancelled_at %} · {% endif %}{% if payment.cancelled_at %}{{ payment.cancelled_at|date:"d/m/Y H:i" }}{% endif %}
+                                                </div>
+                                            {% endif %}
+                                        </div>
+                                    {% else %}
+                                        <span class="badge text-bg-success">Encaissé</span>
+                                    {% endif %}
+                                </td>
+                                {% if can_cancel_payments %}
+                                    <td class="text-end text-nowrap">
+                                        {% if not payment.is_cancelled %}
+                                            <button type="button"
+                                                    class="btn btn-outline-danger btn-sm"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#cancelPaymentModal-{{ payment.id }}">
+                                                Annuler
+                                            </button>
+                                        {% else %}
+                                            —
+                                        {% endif %}
+                                    </td>
+                                {% endif %}
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if can_cancel_payments %}
+                {% for payment in payments %}
+                    {% if not payment.is_cancelled %}
+                        <div class="modal fade"
+                             id="cancelPaymentModal-{{ payment.id }}"
+                             tabindex="-1"
+                             aria-labelledby="cancelPaymentModalLabel-{{ payment.id }}"
+                             aria-hidden="true">
+                            <div class="modal-dialog">
+                                <div class="modal-content">
+                                    <form method="post" action="{% url 'payments:cancel' payment.id %}">
+                                        {% csrf_token %}
+                                        <div class="modal-header">
+                                            <h3 class="modal-title fs-5" id="cancelPaymentModalLabel-{{ payment.id }}">
+                                                Annuler le paiement de {{ payment.amount }} DA
+                                            </h3>
+                                            <button type="button"
+                                                    class="btn-close"
+                                                    data-bs-dismiss="modal"
+                                                    aria-label="Fermer"></button>
+                                        </div>
+                                        <div class="modal-body">
+                                            <p class="small text-muted">
+                                                Paiement du {{ payment.paid_at|date:"d/m/Y H:i" }} ({{ payment.get_method_display }}).
+                                                Le paiement reste conservé dans l'historique comme annulé.
+                                            </p>
+                                            <div class="mb-0">
+                                                <label for="cancelPaymentReason-{{ payment.id }}" class="form-label">
+                                                    Motif d'annulation <span class="text-danger">*</span>
+                                                </label>
+                                                <textarea id="cancelPaymentReason-{{ payment.id }}"
+                                                          name="reason"
+                                                          class="form-control"
+                                                          rows="3"
+                                                          required></textarea>
+                                            </div>
+                                        </div>
+                                        <div class="modal-footer">
+                                            <button type="button"
+                                                    class="btn btn-outline-secondary"
+                                                    data-bs-dismiss="modal">
+                                                Fermer
+                                            </button>
+                                            <button type="submit" class="btn btn-danger">
+                                                Confirmer l'annulation
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    {% endif %}
+                {% endfor %}
+            {% endif %}
+        {% else %}
+            <p class="text-muted mb-0">Aucun paiement enregistré.</p>
+        {% endif %}
+    </div>
+</section>
