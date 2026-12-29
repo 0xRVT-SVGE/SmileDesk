@@ -1,6 +1,9 @@
+from django.db import transaction
 from django.db.models import Q, QuerySet
 
 from accounts.models import User
+from audit.models import AuditLog
+from audit.services import log
 
 from .forms import DentistPatientForm, PatientForm
 from .models import Patient
@@ -25,8 +28,26 @@ def get_patient_form_class(user) -> type[PatientForm]:
     return PatientForm
 
 
-def archive_patient(patient: Patient) -> Patient:
-    """Archive un patient sans le supprimer."""
-    patient.is_archived = True
-    patient.save(update_fields=["is_archived"])
-    return patient
+def create_patient(form: PatientForm, user: User) -> Patient:
+    """Crée un patient et journalise l'opération."""
+    with transaction.atomic():
+        patient = form.save()
+        log(user, AuditLog.Action.PATIENT_CREATED, patient)
+        return patient
+
+
+def update_patient(form: PatientForm, user: User) -> Patient:
+    """Met à jour un patient et journalise l'opération."""
+    with transaction.atomic():
+        patient = form.save()
+        log(user, AuditLog.Action.PATIENT_UPDATED, patient)
+        return patient
+
+
+def archive_patient(patient: Patient, user: User) -> Patient:
+    """Archive un patient sans le supprimer et journalise l'opération."""
+    with transaction.atomic():
+        patient.is_archived = True
+        patient.save(update_fields=["is_archived"])
+        log(user, AuditLog.Action.PATIENT_ARCHIVED, patient)
+        return patient

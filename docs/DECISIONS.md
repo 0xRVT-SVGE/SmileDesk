@@ -12,6 +12,9 @@
 - 2026-12-28 : Antigravity pour le code, `AGENTS.md` comme règles communes
 - 2026-12-28 : après la création d'un patient, redirection vers `/patients/<id>/`
 - 2026-12-28 : sauvegarde et données de démo confiées à Mourad ; le binôme garde les RDV, le test de restauration et le README
-- 2026-12-28 (proposé) : pas de désarchivage dans le MVP ; un patient archivé reste en 404
-- 2026-12-28 (proposé) : les RDV d'un patient archivé restent dans l'agenda, marqués « (archivé) », sans lien ; l'archivage avertit si le solde n'est pas nul
+- 2026-12-28 : pas de désarchivage dans le MVP ; un patient archivé reste en 404
+- 2026-12-28 : les RDV d'un patient archivé restent dans l'agenda, marqués « (archivé) », sans lien ; l'archivage avertit si le solde n'est pas nul
 - 2026-12-29 : Mourad a fait le modèle RDV (`appointments.Appointment`, fusionné) et reprend la vue semaine ; répartition ajustée en conséquence (Mourad : `seed_demo`, vue semaine, revue des droits ; binôme : liste et création, modification et statuts, restauration testée, README)
+- 2026-12-29 : `feature/appointments-edit` (PR #18) réalisé par Mourad ; nouvelle répartition : Mourad = `fix/agenda`, vue semaine, audit, revue des droits ; binôme = restauration testée, README, reçu non fiscal, RDV depuis la fiche patient
+- 2026-12-29 : fonctionnalités retenues ajoutées au périmètre : journal d'audit, reçu non fiscal, création de RDV depuis la fiche patient
+- 2026-12-29 : revue des droits : `/admin/` renvoie 403 via `AdminAccessMiddleware` pour les utilisateurs connectés non `is_staff` (l'accès anonyme reste géré par Django Admin) ; le motif d'annulation d'un acte (`CancelActForm.reason`) est une liste de choix administratifs prédéfinis pour éviter toute saisie médicale visible par la secrétaire

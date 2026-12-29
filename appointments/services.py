@@ -2,9 +2,12 @@ from datetime import date, datetime, time, timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from accounts.models import User
+from audit.models import AuditLog
+from audit.services import log
 
 from .models import Appointment
 
@@ -13,6 +16,8 @@ OVERLAP_ERROR_MESSAGE = "Ce dentiste a déjà un rendez-vous sur ce créneau."
 REACTIVATION_OVERLAP_ERROR_MESSAGE = (
     "Impossible de réactiver ce rendez-vous : ce dentiste a déjà un rendez-vous sur ce créneau."
 )
+MIN_AGENDA_YEAR = 2000
+MAX_AGENDA_YEAR = 2100
 
 
 def _is_overlap_integrity_error(exc: IntegrityError) -> bool:
@@ -31,14 +36,41 @@ def parse_agenda_date(raw_date: str | None) -> tuple[date, bool]:
         return timezone.localdate(), False
 
     try:
-        return date.fromisoformat(raw_date.strip()), False
+        parsed = date.fromisoformat(raw_date.strip())
     except ValueError:
         return timezone.localdate(), True
 
+    if not (MIN_AGENDA_YEAR <= parsed.year <= MAX_AGENDA_YEAR):
+        return timezone.localdate(), True
 
-def get_dentists():
-    """Retourne les praticiens ayant le rôle dentiste, triés par nom."""
-    return User.objects.filter(role=User.Role.DENTIST).order_by(
+    return parsed, False
+
+
+def parse_agenda_view(raw_view: str | None) -> str:
+    """Retourne 'week' ou 'day' (par défaut) selon le paramètre GET view."""
+    if raw_view and raw_view.strip().lower() == "week":
+        return "week"
+    return "day"
+
+
+def get_week_bounds(target_date: date) -> tuple[date, date]:
+    """Retourne le couple (dimanche, samedi) de la semaine contenant target_date."""
+    days_since_sunday = (target_date.weekday() + 1) % 7
+    week_start = target_date - timedelta(days=days_since_sunday)
+    week_end = week_start + timedelta(days=6)
+    return week_start, week_end
+
+
+def get_dentists(include_dentist_id: int | None = None):
+    """Retourne les praticiens actifs ayant le rôle dentiste, triés par nom.
+
+    Si include_dentist_id est fourni, inclut également ce compte même désactivé
+    (utile lors de la modification d'un rendez-vous existant).
+    """
+    condition = Q(role=User.Role.DENTIST, is_active=True)
+    if include_dentist_id is not None:
+        condition |= Q(role=User.Role.DENTIST, pk=include_dentist_id)
+    return User.objects.filter(condition).order_by(
         "last_name", "first_name", "username"
     )
 
@@ -61,6 +93,43 @@ def get_day_appointments(target_date: date, dentist: User | None = None):
     return queryset
 
 
+def get_week_appointments(
+    week_start: date, dentist: User | None = None
+) -> list[dict]:
+    """Retourne les 7 jours (dimanche à samedi) avec leurs rendez-vous (heure locale)."""
+    tz = timezone.get_current_timezone()
+    range_start = timezone.make_aware(datetime.combine(week_start, time.min), tz)
+    range_end = timezone.make_aware(
+        datetime.combine(week_start + timedelta(days=7), time.min), tz
+    )
+
+    queryset = (
+        Appointment.objects.select_related("patient", "dentist")
+        .filter(start__gte=range_start, start__lt=range_end)
+        .order_by("start", "id")
+    )
+    if dentist is not None:
+        queryset = queryset.filter(dentist=dentist)
+
+    grouped: dict[date, list[Appointment]] = {
+        week_start + timedelta(days=offset): [] for offset in range(7)
+    }
+    for appointment in queryset:
+        local_day = timezone.localtime(appointment.start, tz).date()
+        if local_day in grouped:
+            grouped[local_day].append(appointment)
+
+    today = timezone.localdate()
+    return [
+        {
+            "date": day_date,
+            "appointments": day_appointments,
+            "is_today": day_date == today,
+        }
+        for day_date, day_appointments in grouped.items()
+    ]
+
+
 def create_appointment(form, created_by: User) -> Appointment:
     """Enregistre un rendez-vous en protégeant contre les chevauchements simultanés."""
     try:
@@ -68,6 +137,7 @@ def create_appointment(form, created_by: User) -> Appointment:
             appointment = form.save(commit=False)
             appointment.created_by = created_by
             appointment.save()
+            log(created_by, AuditLog.Action.APPOINTMENT_CREATED, appointment)
             return appointment
     except IntegrityError as exc:
         if _is_overlap_integrity_error(exc):
@@ -75,11 +145,13 @@ def create_appointment(form, created_by: User) -> Appointment:
         raise
 
 
-def update_appointment(form) -> Appointment:
+def update_appointment(form, user: User) -> Appointment:
     """Met à jour un rendez-vous en protégeant contre les chevauchements simultanés."""
     try:
         with transaction.atomic():
-            return form.save()
+            appointment = form.save()
+            log(user, AuditLog.Action.APPOINTMENT_UPDATED, appointment)
+            return appointment
     except IntegrityError as exc:
         if _is_overlap_integrity_error(exc):
             raise ValidationError(OVERLAP_ERROR_MESSAGE) from exc
@@ -87,13 +159,16 @@ def update_appointment(form) -> Appointment:
 
 
 def update_appointment_status(
-    appointment: Appointment, new_status: str
+    appointment: Appointment, new_status: str, user: User
 ) -> Appointment:
     """Met à jour le statut d'un rendez-vous en empêchant une réactivation sur un créneau occupé."""
     if new_status not in Appointment.Status.values:
         raise ValidationError("Statut de rendez-vous invalide.")
 
     previous_status = appointment.status
+    if new_status == previous_status:
+        return appointment
+
     is_reactivation = (
         previous_status == Appointment.Status.CANCELLED
         and new_status != Appointment.Status.CANCELLED
@@ -116,6 +191,7 @@ def update_appointment_status(
     try:
         with transaction.atomic():
             appointment.save(update_fields=["status"])
+            log(user, AuditLog.Action.APPOINTMENT_STATUS_CHANGED, appointment)
     except IntegrityError as exc:
         appointment.status = previous_status
         if _is_overlap_integrity_error(exc):
