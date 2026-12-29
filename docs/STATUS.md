@@ -19,8 +19,10 @@
 - J5 (Mourad, `feature/seed-demo`) : commande `manage.py seed_demo` dans `accounts/management/commands/seed_demo.py` (4 comptes fictifs dont 2 dentistes, 1 secrétaire et 1 admin technique ; 10 types d'actes dont 1 inactif ; 10 patients fictifs dont 1 archivé et cas allergie/soldes variés ; 17 actes réalisés dont 1 annulé et 11 paiements dont 1 annulé créés via les services ; 19 RDV datés par rapport à aujourd'hui et dans la semaine sans chevauchement ; refusée si `DEBUG=False`, mots de passe demandés via `getpass` et validés sans jamais être écrits dans le code, relançable sans doublons, transaction atomique), 6 tests ajoutés dans `accounts/tests.py` (131 tests OK, aucune migration)
 - J4 (Binôme, `feature/appointments-edit`) : modification `/appointments/<id>/edit/` (mêmes règles que la création, durée préremplie, patient actuel conservé même archivé, exclusion de soi et des RDV annulés du contrôle de chevauchement, `status`/`created_by` préservés, `IntegrityError` gérée) et changement de statut `POST /appointments/<id>/status/` (`GET` refusé 405, `AppointmentStatusForm`, blocage de la réactivation sur créneau occupé avec message clair sans 500), `@role_required(DENTIST, SECRETARY)` partout, actions ajoutées dans `appointments/appointment_list.html`, lien « Annuler » contextualisé dans `appointments/appointment_form.html`, 13 tests ajoutés (32 tests `appointments` OK ; 144 tests OK au total, aucune migration)
 
+- J6 (Binôme, `docs/readme`) : rédaction de `README.md` à partir du dépôt (prérequis, installation Windows, variables `.env` sans secrets, `createsuperuser`, `seed_demo`, tests, sauvegarde/restauration, limites connues) et test réel de `scripts/backup.ps1` / `scripts/restore.ps1` sur une base PostgreSQL vide réussi sous Windows (note ajoutée sur `powershell -ExecutionPolicy Bypass -File` et la création préalable de la base cible vide ; aucune migration)
+
 ## En cours
-- Modèle `appointments.Appointment`, pages liste/création/édition/statuts et `seed_demo` prêts ; restent à faire : vue semaine, revue des droits, restauration testée et README
+- Modèle `appointments.Appointment`, pages liste/création/édition/statuts, `seed_demo`, restauration testée et `README.md` prêts ; restent à faire : vue semaine et revue des droits
 
 ## Bugs
 - Aucun bug bloquant connu (`/appointments/` est en place depuis la fusion de `feature/appointments-pages`)
@@ -50,5 +52,6 @@ Le catalogue des actes est géré dans `/admin/` (déjà fait).
 - [ ] Mourad : revue des droits et tests de sécurité
 - [x] Binôme : liste et création (`feature/appointments-pages`, fusionné PR #15)
 - [x] Binôme : modification et statuts (`feature/appointments-edit`)
-- [ ] Binôme : restauration testée et README (`docs/readme`)
+- [x] Binôme : restauration testée (`scripts/backup.ps1` / `scripts/restore.ps1` sur base vide sous Windows)
+- [x] Binôme : rédaction de `README.md` (`docs/readme`)
 - [ ] Optionnel : demander Copilot Student
