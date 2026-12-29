@@ -2,21 +2,29 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_GET, require_http_methods
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from accounts.decorators import role_required
 from accounts.models import User
 
-from .forms import AppointmentForm
+from .forms import AppointmentForm, AppointmentStatusForm
+from .models import Appointment
 from .services import (
     create_appointment,
     get_day_appointments,
     get_dentists,
     parse_agenda_date,
+    update_appointment,
+    update_appointment_status,
 )
+
+
+def _redirect_to_appointment_day(appointment: Appointment):
+    appt_date = timezone.localtime(appointment.start).date().isoformat()
+    return redirect(f"{reverse('appointments:list')}?date={appt_date}")
 
 
 @role_required(User.Role.DENTIST, User.Role.SECRETARY)
@@ -49,6 +57,7 @@ def appointment_list(request):
             "today": today,
             "dentists": dentists,
             "selected_dentist_id": selected_dentist.pk if selected_dentist else None,
+            "status_choices": Appointment.Status.choices,
         },
     )
 
@@ -64,9 +73,8 @@ def appointment_create(request):
             except ValidationError as exc:
                 form.add_error(None, exc)
             else:
-                appt_date = timezone.localtime(appointment.start).date().isoformat()
                 messages.success(request, "Le rendez-vous a été enregistré.")
-                return redirect(f"{reverse('appointments:list')}?date={appt_date}")
+                return _redirect_to_appointment_day(appointment)
     else:
         form = AppointmentForm()
 
@@ -75,3 +83,59 @@ def appointment_create(request):
         "appointments/appointment_form.html",
         {"form": form, "is_edit": False},
     )
+
+
+@role_required(User.Role.DENTIST, User.Role.SECRETARY)
+@require_http_methods(["GET", "POST"])
+def appointment_edit(request, pk):
+    appointment = get_object_or_404(Appointment, pk=pk)
+    if request.method == "POST":
+        form = AppointmentForm(request.POST, instance=appointment)
+        if form.is_valid():
+            try:
+                appointment = update_appointment(form)
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                messages.success(request, "Le rendez-vous a été mis à jour.")
+                return _redirect_to_appointment_day(appointment)
+    else:
+        form = AppointmentForm(instance=appointment)
+
+    return render(
+        request,
+        "appointments/appointment_form.html",
+        {"form": form, "is_edit": True, "appointment": appointment},
+    )
+
+
+@role_required(User.Role.DENTIST, User.Role.SECRETARY)
+@require_POST
+def appointment_status(request, pk):
+    appointment = get_object_or_404(Appointment, pk=pk)
+    form = AppointmentStatusForm(request.POST)
+    if not form.is_valid():
+        error_msg = (
+            form.errors["status"][0]
+            if "status" in form.errors
+            else "Statut de rendez-vous invalide."
+        )
+        messages.error(request, error_msg)
+        return _redirect_to_appointment_day(appointment)
+
+    new_status = form.cleaned_data["status"]
+    if new_status == appointment.status:
+        messages.info(request, "Le statut du rendez-vous n'a pas changé.")
+        return _redirect_to_appointment_day(appointment)
+
+    try:
+        update_appointment_status(appointment, new_status)
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+    else:
+        messages.success(
+            request,
+            f"Statut mis à jour : {appointment.get_status_display()}.",
+        )
+
+    return _redirect_to_appointment_day(appointment)

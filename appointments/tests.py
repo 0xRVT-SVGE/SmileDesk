@@ -14,7 +14,7 @@ from accounts.models import User
 from patients.models import Patient
 
 from .models import Appointment
-from .services import OVERLAP_ERROR_MESSAGE
+from .services import OVERLAP_ERROR_MESSAGE, REACTIVATION_OVERLAP_ERROR_MESSAGE
 
 ALGIERS = ZoneInfo("Africa/Algiers")
 
@@ -456,3 +456,407 @@ class AppointmentViewsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, OVERLAP_ERROR_MESSAGE)
         self.assertEqual(Appointment.objects.count(), 0)
+
+
+class AppointmentEditAndStatusTests(TestCase):
+    def setUp(self):
+        self.dentist_a = User.objects.create_user(
+            username="dr_edit_a",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Amine",
+            last_name="Benali",
+        )
+        self.dentist_b = User.objects.create_user(
+            username="dr_edit_b",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Lina",
+            last_name="Toumi",
+        )
+        self.secretary = User.objects.create_user(
+            username="sec_edit",
+            password="test-password-123!",
+            role=User.Role.SECRETARY,
+            first_name="Sara",
+            last_name="Khelifi",
+        )
+        self.admin_user = User.objects.create_superuser(
+            username="admin_edit",
+            email="admin_edit@example.test",
+            password="test-password-123!",
+        )
+        self.patient = Patient.objects.create(
+            last_name="Mansouri",
+            first_name="Karim",
+            phone="0550001122",
+        )
+        self.archived_patient = Patient.objects.create(
+            last_name="Zidane",
+            first_name="Nadia",
+            phone="0550009988",
+            is_archived=True,
+        )
+        self.other_archived_patient = Patient.objects.create(
+            last_name="Bensaid",
+            first_name="Yacine",
+            phone="0550007766",
+            is_archived=True,
+        )
+        self.today = timezone.localdate()
+        self.list_url = reverse("appointments:list")
+        self.appt = self._make_appt(hour=9, minute=0, duration=45, reason="Initial")
+        self.edit_url = reverse("appointments:edit", args=[self.appt.pk])
+        self.status_url = reverse("appointments:status", args=[self.appt.pk])
+
+    def _local_dt(self, target_date, hour, minute=0):
+        return timezone.make_aware(
+            datetime.combine(target_date, time(hour, minute)),
+            ALGIERS,
+        )
+
+    def _make_appt(
+        self,
+        patient=None,
+        dentist=None,
+        target_date=None,
+        hour=9,
+        minute=0,
+        duration=30,
+        status=Appointment.Status.SCHEDULED,
+        reason="Consultation",
+        created_by=None,
+    ):
+        start = self._local_dt(target_date or self.today, hour, minute)
+        return Appointment.objects.create(
+            patient=patient or self.patient,
+            dentist=dentist or self.dentist_a,
+            start=start,
+            end=start + timedelta(minutes=duration),
+            reason=reason,
+            status=status,
+            created_by=created_by or self.secretary,
+        )
+
+    def test_permissions_on_edit_and_status(self):
+        # Anonyme redirigé vers /login/
+        edit_anon = self.client.get(self.edit_url)
+        self.assertRedirects(edit_anon, f"/login/?next={self.edit_url}")
+        status_anon = self.client.post(
+            self.status_url, {"status": Appointment.Status.ARRIVED}
+        )
+        self.assertRedirects(status_anon, f"/login/?next={self.status_url}")
+
+        # Admin technique sans rôle → 403
+        self.client.force_login(self.admin_user)
+        self.assertEqual(self.client.get(self.edit_url).status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                self.status_url, {"status": Appointment.Status.ARRIVED}
+            ).status_code,
+            403,
+        )
+
+        # Dentiste et secrétaire autorisés
+        for user in (self.dentist_a, self.secretary):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                self.assertEqual(self.client.get(self.edit_url).status_code, 200)
+                response = self.client.post(
+                    self.status_url, {"status": Appointment.Status.ARRIVED}
+                )
+                self.assertEqual(response.status_code, 302)
+
+    def test_404_on_unknown_appointment(self):
+        self.client.force_login(self.secretary)
+        self.assertEqual(
+            self.client.get(reverse("appointments:edit", args=[99999])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("appointments:status", args=[99999]),
+                {"status": Appointment.Status.ARRIVED},
+            ).status_code,
+            404,
+        )
+
+    def test_edit_prefills_duration_and_start_and_links_appear_in_list(self):
+        self.client.force_login(self.secretary)
+
+        list_response = self.client.get(self.list_url)
+        self.assertContains(list_response, self.edit_url)
+        self.assertContains(list_response, self.status_url)
+
+        response = self.client.get(self.edit_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["form"].initial["duration"], 45)
+        self.assertContains(response, f"{self.today.isoformat()}T09:00")
+        self.assertContains(
+            response, f"{self.list_url}?date={self.today.isoformat()}"
+        )
+
+    def test_edit_updates_fields_preserves_created_by_and_status_and_no_self_overlap(self):
+        self.appt.status = Appointment.Status.ARRIVED
+        self.appt.created_by = self.secretary
+        self.appt.save(update_fields=["status", "created_by"])
+
+        self.client.force_login(self.dentist_a)
+        response = self.client.post(
+            self.edit_url,
+            {
+                "patient": self.patient.pk,
+                "dentist": self.dentist_a.pk,
+                "start": f"{self.today.isoformat()}T09:15",
+                "duration": "60",
+                "reason": "Soin mis à jour",
+            },
+            follow=True,
+        )
+        self.assertRedirects(
+            response, f"{self.list_url}?date={self.today.isoformat()}"
+        )
+        self.assertContains(response, "Le rendez-vous a été mis à jour.")
+
+        self.appt.refresh_from_db()
+        self.assertEqual(self.appt.start, self._local_dt(self.today, 9, 15))
+        self.assertEqual(self.appt.end - self.appt.start, timedelta(minutes=60))
+        self.assertEqual(self.appt.reason, "Soin mis à jour")
+        self.assertEqual(self.appt.created_by, self.secretary)
+        self.assertEqual(self.appt.status, Appointment.Status.ARRIVED)
+
+    def test_edit_rejects_overlap_with_other_appointment(self):
+        self._make_appt(dentist=self.dentist_a, hour=10, minute=0, duration=30)
+        self.client.force_login(self.secretary)
+
+        response = self.client.post(
+            self.edit_url,
+            {
+                "patient": self.patient.pk,
+                "dentist": self.dentist_a.pk,
+                "start": f"{self.today.isoformat()}T09:45",
+                "duration": "30",
+                "reason": "Chevauchement",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, OVERLAP_ERROR_MESSAGE)
+        self.appt.refresh_from_db()
+        self.assertEqual(self.appt.reason, "Initial")
+
+    def test_edit_handles_concurrent_integrity_error_without_500(self):
+        self.client.force_login(self.secretary)
+        with patch.object(
+            Appointment,
+            "save",
+            side_effect=IntegrityError("appointment_no_overlap_per_dentist"),
+        ):
+            response = self.client.post(
+                self.edit_url,
+                {
+                    "patient": self.patient.pk,
+                    "dentist": self.dentist_a.pk,
+                    "start": f"{self.today.isoformat()}T15:00",
+                    "duration": "30",
+                    "reason": "Conflit simultané",
+                },
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, OVERLAP_ERROR_MESSAGE)
+
+    def test_edit_keeps_own_archived_patient_selectable_but_rejects_others(self):
+        archived_appt = self._make_appt(
+            patient=self.archived_patient,
+            hour=11,
+            minute=0,
+            duration=30,
+            reason="RDV archivé",
+        )
+        url = reverse("appointments:edit", args=[archived_appt.pk])
+        self.client.force_login(self.secretary)
+
+        # GET : le patient archivé du RDV est présent, l'autre patient archivé ne l'est pas
+        get_response = self.client.get(url)
+        self.assertEqual(get_response.status_code, 200)
+        self.assertContains(get_response, str(self.archived_patient))
+        self.assertNotContains(get_response, str(self.other_archived_patient))
+
+        # POST avec le patient archivé du RDV : autorisé
+        ok_response = self.client.post(
+            url,
+            {
+                "patient": self.archived_patient.pk,
+                "dentist": self.dentist_a.pk,
+                "start": f"{self.today.isoformat()}T11:00",
+                "duration": "30",
+                "reason": "RDV archivé modifié",
+            },
+        )
+        self.assertEqual(ok_response.status_code, 302)
+        archived_appt.refresh_from_db()
+        self.assertEqual(archived_appt.patient, self.archived_patient)
+        self.assertEqual(archived_appt.reason, "RDV archivé modifié")
+
+        # POST avec un autre patient archivé : refusé
+        bad_response = self.client.post(
+            url,
+            {
+                "patient": self.other_archived_patient.pk,
+                "dentist": self.dentist_a.pk,
+                "start": f"{self.today.isoformat()}T11:00",
+                "duration": "30",
+                "reason": "Autre archivé",
+            },
+        )
+        self.assertEqual(bad_response.status_code, 200)
+        archived_appt.refresh_from_db()
+        self.assertEqual(archived_appt.patient, self.archived_patient)
+
+    def test_edit_cancelled_appointment_is_exempt_from_overlap_check(self):
+        # Un RDV actif occupe le créneau 13:00-13:30
+        self._make_appt(dentist=self.dentist_a, hour=13, minute=0, duration=30)
+        cancelled_appt = self._make_appt(
+            dentist=self.dentist_a,
+            hour=13,
+            minute=0,
+            duration=30,
+            status=Appointment.Status.CANCELLED,
+            reason="Annulé",
+        )
+        url = reverse("appointments:edit", args=[cancelled_appt.pk])
+        self.client.force_login(self.secretary)
+
+        response = self.client.post(
+            url,
+            {
+                "patient": self.patient.pk,
+                "dentist": self.dentist_a.pk,
+                "start": f"{self.today.isoformat()}T13:00",
+                "duration": "30",
+                "reason": "Annulé (motif mis à jour)",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        cancelled_appt.refresh_from_db()
+        self.assertEqual(cancelled_appt.reason, "Annulé (motif mis à jour)")
+        self.assertEqual(cancelled_appt.status, Appointment.Status.CANCELLED)
+
+    def test_status_get_is_refused_with_405(self):
+        self.client.force_login(self.secretary)
+        response = self.client.get(self.status_url)
+        self.assertEqual(response.status_code, 405)
+
+    def test_status_update_and_same_status_and_invalid_status(self):
+        self.client.force_login(self.secretary)
+
+        # Changement valide
+        response = self.client.post(
+            self.status_url,
+            {"status": Appointment.Status.DONE},
+            follow=True,
+        )
+        self.assertRedirects(
+            response, f"{self.list_url}?date={self.today.isoformat()}"
+        )
+        self.assertContains(response, "Statut mis à jour : Terminé.")
+        self.appt.refresh_from_db()
+        self.assertEqual(self.appt.status, Appointment.Status.DONE)
+
+        # Statut identique
+        same_response = self.client.post(
+            self.status_url,
+            {"status": Appointment.Status.DONE},
+            follow=True,
+        )
+        self.assertContains(
+            same_response, "Le statut du rendez-vous n&#x27;a pas changé."
+        )
+
+        # Statut invalide
+        bad_response = self.client.post(
+            self.status_url,
+            {"status": "INCONNU"},
+            follow=True,
+        )
+        self.assertRedirects(
+            bad_response, f"{self.list_url}?date={self.today.isoformat()}"
+        )
+        self.assertContains(bad_response, "Statut de rendez-vous invalide.")
+        self.appt.refresh_from_db()
+        self.assertEqual(self.appt.status, Appointment.Status.DONE)
+
+    def test_reactivate_cancelled_appointment_on_free_slot_succeeds(self):
+        cancelled = self._make_appt(
+            dentist=self.dentist_a,
+            hour=16,
+            minute=0,
+            duration=30,
+            status=Appointment.Status.CANCELLED,
+        )
+        url = reverse("appointments:status", args=[cancelled.pk])
+        self.client.force_login(self.secretary)
+
+        response = self.client.post(
+            url,
+            {"status": Appointment.Status.SCHEDULED},
+            follow=True,
+        )
+        self.assertRedirects(
+            response, f"{self.list_url}?date={self.today.isoformat()}"
+        )
+        self.assertContains(response, "Statut mis à jour : Planifié.")
+        cancelled.refresh_from_db()
+        self.assertEqual(cancelled.status, Appointment.Status.SCHEDULED)
+
+    def test_reactivate_cancelled_appointment_on_occupied_slot_shows_message(self):
+        # Créneau 14:00-14:30 occupé par un autre RDV actif
+        self._make_appt(dentist=self.dentist_a, hour=14, minute=0, duration=30)
+        cancelled = self._make_appt(
+            dentist=self.dentist_a,
+            hour=14,
+            minute=0,
+            duration=30,
+            status=Appointment.Status.CANCELLED,
+        )
+        url = reverse("appointments:status", args=[cancelled.pk])
+        self.client.force_login(self.secretary)
+
+        response = self.client.post(
+            url,
+            {"status": Appointment.Status.SCHEDULED},
+            follow=True,
+        )
+        self.assertRedirects(
+            response, f"{self.list_url}?date={self.today.isoformat()}"
+        )
+        self.assertContains(response, REACTIVATION_OVERLAP_ERROR_MESSAGE)
+        cancelled.refresh_from_db()
+        self.assertEqual(cancelled.status, Appointment.Status.CANCELLED)
+
+    def test_reactivate_concurrent_integrity_error_handled_without_500(self):
+        cancelled = self._make_appt(
+            dentist=self.dentist_a,
+            hour=17,
+            minute=0,
+            duration=30,
+            status=Appointment.Status.CANCELLED,
+        )
+        url = reverse("appointments:status", args=[cancelled.pk])
+        self.client.force_login(self.secretary)
+
+        with patch.object(
+            Appointment,
+            "save",
+            side_effect=IntegrityError("appointment_no_overlap_per_dentist"),
+        ):
+            response = self.client.post(
+                url,
+                {"status": Appointment.Status.SCHEDULED},
+                follow=True,
+            )
+        self.assertRedirects(
+            response, f"{self.list_url}?date={self.today.isoformat()}"
+        )
+        self.assertContains(response, REACTIVATION_OVERLAP_ERROR_MESSAGE)
+        cancelled.refresh_from_db()
+        self.assertEqual(cancelled.status, Appointment.Status.CANCELLED)

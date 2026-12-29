@@ -50,7 +50,8 @@
 
             <div class="d-flex gap-2 mt-2">
                 <button type="submit" class="btn btn-primary">Enregistrer</button>
-                <a href="{% url 'appointments:list' %}" class="btn btn-outline-secondary">Annuler</a>
+                <a href="{% url 'appointments:list' %}{% if is_edit and appointment %}?date={{ appointment.start|date:'Y-m-d' }}{% endif %}"
+                   class="btn btn-outline-secondary">Annuler</a>
             </div>
         </form>
     </div>
