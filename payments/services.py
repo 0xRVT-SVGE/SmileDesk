@@ -7,6 +7,8 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from accounts.models import User
+from audit.models import AuditLog
+from audit.services import log
 from care.models import PerformedAct
 
 from .models import Payment
@@ -63,7 +65,9 @@ def create_payment(*, patient, received_by, amount, method) -> Payment:
         received_by=received_by,
     )
     payment.full_clean()
-    payment.save()
+    with transaction.atomic():
+        payment.save()
+        log(received_by, AuditLog.Action.PAYMENT_CREATED, payment)
     return payment
 
 
@@ -92,4 +96,5 @@ def cancel_payment(*, payment_id: int, user, reason: str) -> Payment:
         payment.cancel_reason = cleaned_reason
         payment.full_clean()
         payment.save(update_fields=["cancelled_at", "cancelled_by", "cancel_reason"])
+        log(user, AuditLog.Action.PAYMENT_CANCELLED, payment)
         return payment

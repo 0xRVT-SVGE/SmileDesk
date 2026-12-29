@@ -4,10 +4,11 @@
 | App | Contenu | Dépend de |
 |---|---|---|
 | `accounts` | `User`, rôles, connexion | rien |
-| `patients` | fiche patient, recherche | accounts |
-| `appointments` | rendez-vous | accounts, patients |
-| `care` | catalogue, actes réalisés | accounts, patients |
-| `payments` | paiements, reste dû | accounts, patients, care |
+| `audit` | journal d'audit (`AuditLog`, `services.log`) | accounts |
+| `patients` | fiche patient, recherche | accounts, audit |
+| `appointments` | rendez-vous | accounts, patients, audit |
+| `care` | catalogue, actes réalisés | accounts, patients, audit |
+| `payments` | paiements, reste dû | accounts, patients, care, audit |
 
 Deux exceptions : la vue de la fiche patient assemble les actes (`care`) et les
 paiements (`payments`) ; la commande `seed_demo` (dans `accounts`) utilise toutes les apps.
@@ -20,6 +21,7 @@ Couches : `models.py` (données), `forms.py` (validation), `services.py` (règle
 - `User.role` = `DENTIST` ou `SECRETARY`, contrôlé par un décorateur `role_required`.
 - Compte admin : sans rôle métier, utilise `/admin/` uniquement.
 - Les notes cliniques ne sont jamais enregistrées dans l'admin.
+- Le journal d'audit (`audit.AuditLog`) est en lecture seule dans l'admin (ni ajout, ni modification, ni suppression, même pour un superutilisateur).
 
 ## Modèles
 | Modèle | Champs principaux |
@@ -30,6 +32,7 @@ Couches : `models.py` (données), `forms.py` (validation), `services.py` (règle
 | `care.ActType` | label, default_price, is_active |
 | `care.PerformedAct` | patient, dentist, act_type, date, tooth, price, clinical_note, cancelled_at, cancelled_by, cancel_reason |
 | `payments.Payment` | patient, amount, method, paid_at, received_by, cancelled_at, cancelled_by, cancel_reason |
+| `audit.AuditLog` | user, action, object_type, object_id, created_at |
 
 \* obligatoire. Toutes les clés étrangères : `on_delete=PROTECT`.
 
@@ -64,7 +67,7 @@ D = dentiste, S = secrétaire.
 | `/acts/<id>/cancel/` | POST | D | reason |
 | `/patients/<id>/payments/new/` | GET, POST | D, S | amount, method |
 | `/payments/<id>/cancel/` | POST | D | reason |
-| `/admin/` | | admin | comptes, catalogue |
+| `/admin/` | | admin | comptes, catalogue, journal d'audit (lecture seule) |
 
 Le formulaire de la secrétaire ne contient pas les champs réservés au dentiste :
 les masquer en HTML ne suffit pas.
@@ -73,5 +76,6 @@ les masquer en HTML ne suffit pas.
 - Session : `SESSION_COOKIE_AGE=1800`, `SESSION_SAVE_EVERY_REQUEST=True`.
 - `.env` : SECRET_KEY, DEBUG, DB_NAME, DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, ALLOWED_HOSTS.
 - En développement et en démonstration locale : `DEBUG=True` (fichiers statiques servis par `runserver`).
+- `audit.services.log(user, action, obj)` enregistre les actions métier (patient créé/modifié/archivé, acte créé/annulé, paiement créé/annulé, RDV créé/modifié/statut changé) dans la même transaction, sans donnée médicale, note ni motif.
 - Sauvegarde `pg_dump -Fc`, restauration testée avec `pg_restore` dans une base vide.
 - Limite connue : pas de blocage après plusieurs mots de passe faux.
