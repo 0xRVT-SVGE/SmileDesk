@@ -14,6 +14,7 @@
 - J5 (Mourad, `feature/payments`) : modèle `payments.Payment` (`amount > 0` contrainte DB `payment_amount_positive`, méthodes `CASH`/`CARD`/`OTHER`, `paid_at=timezone.now`, FK `PROTECT`, cohérence d'annulation dans `clean()`, absent de l'admin), migration `payments/0001_initial`, `payments/services.py` (`balance(patient) -> Decimal` excluant annulations, négatif = avance, `get_patient_payments`, `create_payment`, `cancel_payment`), `payments/forms.py`, vues `/patients/<id>/payments/new/` (D et S, `received_by` forcé, 404 si archivé) et `POST /payments/<id>/cancel/` (D, motif obligatoire, pas de double annulation, GET 405), `templates/payments/payment_form.html`, `templates/payments/_patient_payments.html` (reste dû / avance), avertissement d'archivage dans `patients/patient_detail.html` si solde non nul, 17 tests ajoutés (105 tests OK)
 - J5 (Mourad, `feature/backup`) : scripts PowerShell 5.1+ `scripts/backup.ps1` (`pg_dump -Fc --no-owner --no-acl`, écriture via fichier `.tmp`, sans mot de passe dans les fichiers) et `scripts/restore.ps1` (`psql` vérifiant la base vide puis `pg_restore --no-owner --no-acl --exit-on-error --single-transaction`), recherche de `pg_dump`/`pg_restore`/`psql` (`-PgBinDir`, `PATH`, `C:\Program Files\PostgreSQL\*\bin`), messages d'erreur clairs, `*.dump` déjà ignoré dans `.gitignore` (aucune migration, test réel PostgreSQL à exécuter localement)
 - J3 (`feature/appointments`) : modèle `appointments.Appointment` (`patient`, `dentist` limité au rôle `DENTIST`, `start`, `end`, `reason`, `status`, `created_by`, FK `PROTECT`, `CheckConstraint` `end > start`, `ExclusionConstraint` PostgreSQL `TsTzRange` `[)` + `dentist` hors `CANCELLED`, absent de l'admin), `TsTzRange(Func)`, migration `appointments/0001_initial` avec `BtreeGistExtension()` avant la contrainte, 9 tests ajoutés (9/9 `appointments` OK ; 105 autres tests déjà OK avant correction de `RangeBoundary`)
+- J3 (Binôme, `feature/appointments-pages`) : pages `/appointments/` (liste du jour, paramètre `date` aujourd'hui par défaut, date invalide sans 500, filtre dentiste, patient archivé affiché « (archivé) » sans lien) et `/appointments/new/` (`AppointmentForm` avec `duration` >= 1 et 30 min par défaut, `end` calculé, `created_by` forcé, chevauchement vérifié dans `clean()` + `IntegrityError` gérée dans `transaction.atomic`), `@role_required(DENTIST, SECRETARY)` partout, templates `appointments/appointment_list.html` et `appointments/appointment_form.html`, 10 tests ajoutés (aucune migration)
 
 ## En cours
 - Modèle `appointments.Appointment` fait sur `feature/appointments` (non fusionné) ; pages et vue semaine restent à faire
@@ -46,7 +47,7 @@ Le catalogue des actes est géré dans `/admin/` (déjà fait).
 - [x] Mourad : sauvegarde (`feature/backup`)
 - [ ] Mourad : données de démo (`feature/seed-demo`, après le modèle RDV)
 - [x] Binôme : modèle RDV (`feature/appointments`)
-- [ ] Binôme : liste et création (`feature/appointments-pages`)
+- [x] Binôme : liste et création (`feature/appointments-pages`)
 - [ ] Binôme : modification et statuts (`feature/appointments-edit`)
 - [ ] Binôme : vue semaine (`feature/agenda-week`)
 - [ ] Binôme : restauration testée et README (`docs/readme`)
