@@ -12,6 +12,7 @@
 - J4 (Mourad, `feature/care`) : saisie `/patients/<id>/acts/new/` (`DENTIST`, `act_type` actif, date, dent FDI, prix prérempli depuis le catalogue si vide puis figé, note clinique, praticien forcé à l'utilisateur connecté) et annulation `POST /acts/<id>/cancel/` (`DENTIST`, motif obligatoire, auteur/date, double annulation refusée, GET 405), `care/forms.py`, `care/services.py` (`create_performed_act`, `cancel_performed_act`, métadonnées d'annulation dans `get_patient_acts` sans exposer `clinical_note`), `templates/care/act_form.html`, liens et modale d'annulation dans `care/_patient_acts.html`, 13 tests ajoutés (83 tests OK, aucun modèle ni migration)
 - J4 (Mourad, `fix/patients-care`) : redirection vers `/patients/<id>/` après création d'un patient, refus des dates futures (consentement dans `PatientForm`, acte dans `PerformedActForm` et `create_performed_act`), `linebreaksbr` pour allergies, antécédents et note clinique, liens Agenda et Patients affichés dans la navbar seulement si `user.role`, 5 tests ajoutés (88 tests OK, aucun modèle ni migration)
 - J5 (Mourad, `feature/payments`) : modèle `payments.Payment` (`amount > 0` contrainte DB `payment_amount_positive`, méthodes `CASH`/`CARD`/`OTHER`, `paid_at=timezone.now`, FK `PROTECT`, cohérence d'annulation dans `clean()`, absent de l'admin), migration `payments/0001_initial`, `payments/services.py` (`balance(patient) -> Decimal` excluant annulations, négatif = avance, `get_patient_payments`, `create_payment`, `cancel_payment`), `payments/forms.py`, vues `/patients/<id>/payments/new/` (D et S, `received_by` forcé, 404 si archivé) et `POST /payments/<id>/cancel/` (D, motif obligatoire, pas de double annulation, GET 405), `templates/payments/payment_form.html`, `templates/payments/_patient_payments.html` (reste dû / avance), avertissement d'archivage dans `patients/patient_detail.html` si solde non nul, 17 tests ajoutés (105 tests OK)
+- J5 (Mourad, `feature/backup`) : scripts PowerShell 5.1+ `scripts/backup.ps1` (`pg_dump -Fc --no-owner --no-acl`, écriture via fichier `.tmp`, sans mot de passe dans les fichiers) et `scripts/restore.ps1` (`psql` vérifiant la base vide puis `pg_restore --no-owner --no-acl --exit-on-error --single-transaction`), recherche de `pg_dump`/`pg_restore`/`psql` (`-PgBinDir`, `PATH`, `C:\Program Files\PostgreSQL\*\bin`), messages d'erreur clairs, `*.dump` déjà ignoré dans `.gitignore` (aucune migration, test réel PostgreSQL à exécuter localement)
 
 ## En cours
 - Rien de fusionné pour `appointments` : le module reste à faire
@@ -41,7 +42,7 @@ Le catalogue des actes est géré dans `/admin/` (déjà fait).
 - [x] Mourad : pages patients, fiche, archivage, actes
 - [x] Mourad : corrections (`fix/patients-care`)
 - [x] Mourad : paiements (`feature/payments`)
-- [ ] Mourad : sauvegarde (`feature/backup`)
+- [x] Mourad : sauvegarde (`feature/backup`)
 - [ ] Mourad : données de démo (`feature/seed-demo`, après le modèle RDV)
 - [ ] Binôme : modèle RDV (`feature/appointments`)
 - [ ] Binôme : liste et création (`feature/appointments-pages`)
