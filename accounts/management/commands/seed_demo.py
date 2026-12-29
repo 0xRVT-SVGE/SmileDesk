@@ -630,7 +630,6 @@ class Command(BaseCommand):
                 patient=patient,
                 dentist=dentist,
                 act_type=act_type,
-                date=spec["date"],
                 tooth=spec["tooth"],
                 price=expected_price,
                 clinical_note=spec["clinical_note"],

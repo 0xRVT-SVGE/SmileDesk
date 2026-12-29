@@ -2,6 +2,7 @@ from datetime import date, datetime, time, timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from accounts.models import User
@@ -13,6 +14,8 @@ OVERLAP_ERROR_MESSAGE = "Ce dentiste a déjà un rendez-vous sur ce créneau."
 REACTIVATION_OVERLAP_ERROR_MESSAGE = (
     "Impossible de réactiver ce rendez-vous : ce dentiste a déjà un rendez-vous sur ce créneau."
 )
+MIN_AGENDA_YEAR = 2000
+MAX_AGENDA_YEAR = 2100
 
 
 def _is_overlap_integrity_error(exc: IntegrityError) -> bool:
@@ -31,14 +34,26 @@ def parse_agenda_date(raw_date: str | None) -> tuple[date, bool]:
         return timezone.localdate(), False
 
     try:
-        return date.fromisoformat(raw_date.strip()), False
+        parsed = date.fromisoformat(raw_date.strip())
     except ValueError:
         return timezone.localdate(), True
 
+    if not (MIN_AGENDA_YEAR <= parsed.year <= MAX_AGENDA_YEAR):
+        return timezone.localdate(), True
 
-def get_dentists():
-    """Retourne les praticiens ayant le rôle dentiste, triés par nom."""
-    return User.objects.filter(role=User.Role.DENTIST).order_by(
+    return parsed, False
+
+
+def get_dentists(include_dentist_id: int | None = None):
+    """Retourne les praticiens actifs ayant le rôle dentiste, triés par nom.
+
+    Si include_dentist_id est fourni, inclut également ce compte même désactivé
+    (utile lors de la modification d'un rendez-vous existant).
+    """
+    condition = Q(role=User.Role.DENTIST, is_active=True)
+    if include_dentist_id is not None:
+        condition |= Q(role=User.Role.DENTIST, pk=include_dentist_id)
+    return User.objects.filter(condition).order_by(
         "last_name", "first_name", "username"
     )
 
