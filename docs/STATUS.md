@@ -1,4 +1,4 @@
-# Statut (mis à jour le 28/12/2026)
+# Statut (mis à jour le 29/12/2026)
 
 ## Fait
 - Recherches, MoSCoW, choix de la stack
@@ -13,25 +13,22 @@
 - J4 (Mourad, `fix/patients-care`) : redirection vers `/patients/<id>/` après création d'un patient, refus des dates futures (consentement dans `PatientForm`, acte dans `PerformedActForm` et `create_performed_act`), `linebreaksbr` pour allergies, antécédents et note clinique, liens Agenda et Patients affichés dans la navbar seulement si `user.role`, 5 tests ajoutés (88 tests OK, aucun modèle ni migration)
 - J5 (Mourad, `feature/payments`) : modèle `payments.Payment` (`amount > 0` contrainte DB `payment_amount_positive`, méthodes `CASH`/`CARD`/`OTHER`, `paid_at=timezone.now`, FK `PROTECT`, cohérence d'annulation dans `clean()`, absent de l'admin), migration `payments/0001_initial`, `payments/services.py` (`balance(patient) -> Decimal` excluant annulations, négatif = avance, `get_patient_payments`, `create_payment`, `cancel_payment`), `payments/forms.py`, vues `/patients/<id>/payments/new/` (D et S, `received_by` forcé, 404 si archivé) et `POST /payments/<id>/cancel/` (D, motif obligatoire, pas de double annulation, GET 405), `templates/payments/payment_form.html`, `templates/payments/_patient_payments.html` (reste dû / avance), avertissement d'archivage dans `patients/patient_detail.html` si solde non nul, 17 tests ajoutés (105 tests OK)
 - J5 (Mourad, `feature/backup`) : scripts PowerShell 5.1+ `scripts/backup.ps1` (`pg_dump -Fc --no-owner --no-acl`, écriture via fichier `.tmp`, sans mot de passe dans les fichiers) et `scripts/restore.ps1` (`psql` vérifiant la base vide puis `pg_restore --no-owner --no-acl --exit-on-error --single-transaction`), recherche de `pg_dump`/`pg_restore`/`psql` (`-PgBinDir`, `PATH`, `C:\Program Files\PostgreSQL\*\bin`), messages d'erreur clairs, `*.dump` déjà ignoré dans `.gitignore` (aucune migration, test réel PostgreSQL à exécuter localement)
-- J3 (`feature/appointments`) : modèle `appointments.Appointment` (`patient`, `dentist` limité au rôle `DENTIST`, `start`, `end`, `reason`, `status`, `created_by`, FK `PROTECT`, `CheckConstraint` `end > start`, `ExclusionConstraint` PostgreSQL `TsTzRange` `[)` + `dentist` hors `CANCELLED`, absent de l'admin), `TsTzRange(Func)`, migration `appointments/0001_initial` avec `BtreeGistExtension()` avant la contrainte, 9 tests ajoutés (9/9 `appointments` OK ; 105 autres tests déjà OK avant correction de `RangeBoundary`)
-- J3 (Binôme, `feature/appointments-pages`) : pages `/appointments/` (liste du jour, paramètre `date` aujourd'hui par défaut, date invalide sans 500, filtre dentiste, patient archivé affiché « (archivé) » sans lien) et `/appointments/new/` (`AppointmentForm` avec `duration` >= 1 et 30 min par défaut, `end` calculé, `created_by` forcé, chevauchement vérifié dans `clean()` + `IntegrityError` gérée dans `transaction.atomic`), `@role_required(DENTIST, SECRETARY)` partout, templates `appointments/appointment_list.html` et `appointments/appointment_form.html`, 10 tests ajoutés (aucune migration)
+- J3 (Mourad, `feature/appointments`, fusionné PR #14) : modèle `appointments.Appointment` (`patient`, `dentist` limité au rôle `DENTIST`, `start`, `end`, `reason`, `status`, `created_by`, FK `PROTECT`, `CheckConstraint` `end > start`, `ExclusionConstraint` PostgreSQL `TsTzRange` `[)` + `dentist` hors `CANCELLED`, absent de l'admin), `TsTzRange(Func)`, migration `appointments/0001_initial` avec `BtreeGistExtension()` avant la contrainte, 9 tests ajoutés (9/9 `appointments` OK ; 105 autres tests déjà OK avant correction de `RangeBoundary`)
+- J3 (Binôme, `feature/appointments-pages`, fusionné PR #15) : pages `/appointments/` (liste du jour, paramètre `date` aujourd'hui par défaut, date invalide sans 500, filtre dentiste, patient archivé affiché « (archivé) » sans lien) et `/appointments/new/` (`AppointmentForm` avec `duration` >= 1 et 30 min par défaut, `end` calculé, `created_by` forcé, chevauchement vérifié dans `clean()` + `IntegrityError` gérée dans `transaction.atomic`), `@role_required(DENTIST, SECRETARY)` partout, templates `appointments/appointment_list.html` et `appointments/appointment_form.html`, 10 tests ajoutés (aucune migration)
+- J6 (Mourad, `fix/robustesse`) : `backups/` ajouté au `.gitignore`, script `static/js/prevent-double-submit.js` chargé par `base.html` pour éviter le double envoi des formulaires POST (réactivation sur `pageshow`), redirection vers la fiche patient après modification, mise à jour `docs/STATUS.md` et `docs/DECISIONS.md` (aucune migration)
 
 ## En cours
-- Modèle `appointments.Appointment` fait sur `feature/appointments` (non fusionné) ; pages et vue semaine restent à faire
+- Modèle `appointments.Appointment` et pages liste/création fusionnés ; restent à faire : `seed_demo`, modification/statuts RDV, vue semaine, revue des droits, restauration testée et README
 
 ## Bugs
-- `/appointments/` (page après connexion) répond 404 tant que la liste du jour n'existe pas
+- Aucun bug bloquant connu (`/appointments/` est en place depuis la fusion de `feature/appointments-pages`)
 
-## Qui fait quoi (répartition v2 du 28/12)
-| Jour | Mourad | Binôme |
+## Qui fait quoi (répartition v3 du 29/12)
+| Module | Mourad | Binôme |
 |---|---|---|
-| 28/12 | Documents, corrections | RDV : modèle et contrainte |
-| 29/12 | Paiements | RDV : liste du jour, création, modification, statuts |
-| 30/12 | Sauvegarde, données de démo | RDV : vue semaine |
-| 31/12 | Revue des droits, tests de sécurité | Restauration testée, README |
+| Déjà fusionné | Setup, patients, comptes, actes, paiements, sauvegarde, modèle RDV (`feature/appointments`) | Template de base, RDV liste et création (`feature/appointments-pages`) |
+| Reste à faire | `seed_demo` (`feature/seed-demo`), vue semaine (`feature/agenda-week`), revue des droits | Modification et statuts (`feature/appointments-edit`), restauration testée, README (`docs/readme`) |
 | 01/01 | Ensemble : recette, marge | Ensemble : recette, marge |
-
-Point de contrôle le 29/12 au soir : sans PR du modèle `Appointment`, Mourad reprend le modèle et le binôme fait les pages.
 
 ## Catalogue
 Le catalogue des actes est géré dans `/admin/` (déjà fait).
@@ -45,10 +42,11 @@ Le catalogue des actes est géré dans `/admin/` (déjà fait).
 - [x] Mourad : corrections (`fix/patients-care`)
 - [x] Mourad : paiements (`feature/payments`)
 - [x] Mourad : sauvegarde (`feature/backup`)
-- [ ] Mourad : données de démo (`feature/seed-demo`, après le modèle RDV)
-- [x] Binôme : modèle RDV (`feature/appointments`)
-- [x] Binôme : liste et création (`feature/appointments-pages`)
+- [x] Mourad : modèle RDV (`feature/appointments`, fusionné PR #14)
+- [ ] Mourad : données de démo (`feature/seed-demo`)
+- [ ] Mourad : vue semaine (`feature/agenda-week`)
+- [ ] Mourad : revue des droits et tests de sécurité
+- [x] Binôme : liste et création (`feature/appointments-pages`, fusionné PR #15)
 - [ ] Binôme : modification et statuts (`feature/appointments-edit`)
-- [ ] Binôme : vue semaine (`feature/agenda-week`)
 - [ ] Binôme : restauration testée et README (`docs/readme`)
 - [ ] Optionnel : demander Copilot Student

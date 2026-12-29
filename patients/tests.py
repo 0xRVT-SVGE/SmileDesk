@@ -396,7 +396,9 @@ class PatientCreateEditViewTests(PatientViewsBaseTestCase):
             },
             follow=True,
         )
-        self.assertRedirects(response, reverse("patients:list"))
+        self.assertRedirects(
+            response, reverse("patients:detail", args=[self.patient.pk])
+        )
         self.assertContains(response, "a été mis à jour.")
         self.patient.refresh_from_db()
         self.assertEqual(self.patient.phone, "0550000000")
@@ -421,7 +423,9 @@ class PatientCreateEditViewTests(PatientViewsBaseTestCase):
             },
             follow=True,
         )
-        self.assertRedirects(response, reverse("patients:list"))
+        self.assertRedirects(
+            response, reverse("patients:detail", args=[self.patient.pk])
+        )
         self.assertContains(response, "a été mis à jour.")
         self.patient.refresh_from_db()
         self.assertEqual(self.patient.phone, "0550998877")
@@ -480,6 +484,11 @@ class PatientCreateEditViewTests(PatientViewsBaseTestCase):
         url = reverse("patients:edit", args=[self.archived_patient.pk])
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.client.post(url, {}).status_code, 404)
+
+    def test_base_template_loads_prevent_double_submit_script(self):
+        self.client.force_login(self.secretary)
+        response = self.client.get(reverse("patients:create"))
+        self.assertContains(response, "/static/js/prevent-double-submit.js")
 
 
 class PatientDetailViewTests(PatientViewsBaseTestCase):
