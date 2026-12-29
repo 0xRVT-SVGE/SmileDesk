@@ -4,6 +4,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from accounts.decorators import role_required
 from accounts.models import User
+from care.forms import CANCEL_ACT_REASON_CHOICES
 from care.services import get_patient_acts
 from payments.services import balance, get_patient_payments
 
@@ -47,6 +48,9 @@ def patient_detail(request, pk):
             "acts": acts,
             "show_clinical_notes": show_clinical_notes,
             "can_manage_acts": can_manage_acts,
+            "cancel_act_reason_choices": (
+                CANCEL_ACT_REASON_CHOICES if can_manage_acts else ()
+            ),
             "payments": payments,
             "patient_balance": patient_balance,
             "patient_balance_abs": abs(patient_balance),

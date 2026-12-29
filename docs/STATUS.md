@@ -21,9 +21,10 @@
 - J6 (Mourad, `fix/agenda`) : correction des 5 bugs agenda/`seed_demo` (fin remise à `None` quand non calculable dans `AppointmentForm.clean()`, `max_value=480` sur la durée, dates bornées à `2000-2100` pour `parse_agenda_date()` et `AppointmentForm.clean_start()`, retrait de `date` dans la recherche de doublon des actes de `seed_demo`, exclusion des dentistes `is_active=False` dans `get_dentists()` sauf le dentiste actuel en édition), 5 tests ajoutés (149 tests OK, aucune migration)
 - J6 (Mourad, `feature/agenda-week`) : vue semaine `/appointments/?view=week` (paramètre `date`, semaine du dimanche au samedi, `parse_agenda_view()`, `get_week_bounds()`, `get_week_appointments()` en une requête groupée par jour local, filtre dentiste, navigation précédent/suivant ±7 j et aujourd'hui, bascule jour/semaine conservant `date` et `dentist`, champ caché `view` dans le filtre, en-têtes de jour cliquables vers la vue jour, patient archivé affiché « (archivé) » sans lien, grille Bootstrap 5.3 sans JS ajouté, `@role_required(DENTIST, SECRETARY)`), 7 tests ajoutés (156 tests OK, aucune migration)
 - J6 (Mourad, `feature/audit`) : nouvelle app `audit` (`AuditLog` avec `user` en `PROTECT`, `action`, `object_type`, `object_id`, `created_at`, index `(object_type, object_id)`, sans donnée médicale/note/motif), migration `audit/0001_initial`, `audit.services.log(user, action, obj)` appelée dans `transaction.atomic()` pour les 10 événements (patient créé/modifié/archivé, acte créé/annulé, paiement créé/annulé, RDV créé/modifié/statut changé), `AuditLogAdmin` en lecture seule (ni ajout, ni modification, ni suppression), `create_patient`/`update_patient` sortis de `patients/views.py`, `archive_patient(patient, user)` mis à jour dans `patients/views.py` et `seed_demo.py`, `update_appointment`/`update_appointment_status` mis à jour avec `user`, mise à jour `docs/ARCHITECTURE.md`, 12 tests ajoutés (168 tests OK)
+- J6 (Mourad, revue des droits et sécurité) : matrice exhaustive `accounts/test_permissions_matrix.py` (17 routes × 4 profils + `staff_no_role`, inventaire via `get_resolver()`, absence d'effet de bord/AuditLog sur POST refusé, absence de note clinique en HTML/contexte/SQL pour la secrétaire, verrouillage serveur `allergies`/`medical_history`, vérification `/admin/` sans exposition métier), `accounts/middleware.py` (`AdminAccessMiddleware` : 403 sur `/admin/` pour utilisateurs connectés non `is_staff`, `/admin/` anonyme géré par Django Admin), `CancelActForm.reason` en liste de choix administratifs prédéfinis (`CANCEL_ACT_REASON_CHOICES`, `<select>` dans `care/_patient_acts.html`), tests `care` et `audit` ajustés (176 tests OK sur le run initial puis 82/82 tests ciblés OK après corrections, aucun modèle ni migration)
 
 ## En cours
-- Audit prêt ; restent à faire : revue des droits (Mourad), restauration testée, README, reçu non fiscal et RDV depuis la fiche (binôme)
+- Restent à faire : restauration testée, README, reçu non fiscal et RDV depuis la fiche (binôme)
 
 ## Bugs
 - Corrigés sur `fix/agenda` :
@@ -58,7 +59,7 @@ Le catalogue des actes est géré dans `/admin/` (déjà fait).
 - [x] Mourad : corrections agenda et `seed_demo` (`fix/agenda`)
 - [x] Mourad : vue semaine (`feature/agenda-week`)
 - [x] Mourad : audit
-- [ ] Mourad : revue des droits et tests de sécurité
+- [x] Mourad : revue des droits et tests de sécurité
 - [x] Binôme : liste et création (`feature/appointments-pages`, fusionné PR #15)
 - [ ] Binôme : restauration testée et README (`docs/readme`)
 - [ ] Binôme : reçu non fiscal
