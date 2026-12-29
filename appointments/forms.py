@@ -1,8 +1,13 @@
 from datetime import timedelta
-from django import forms 
+
+from django import forms
+from django.db.models import Q
+
 from patients.models import Patient
+
 from .models import Appointment
-from .services import OVERLAP_ERROR_MESSAGE,get_dentists
+from .services import OVERLAP_ERROR_MESSAGE, get_dentists
+
 
 class AppointmentForm(forms.ModelForm):
     duration = forms.IntegerField(
@@ -24,10 +29,15 @@ class AppointmentForm(forms.ModelForm):
             ),
             "reason": forms.TextInput(attrs={"class": "form-control"}),
         }
-        
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["patient"].queryset = Patient.objects.filter(is_archived=False)
+        if self.instance.pk and self.instance.patient_id:
+            self.fields["patient"].queryset = Patient.objects.filter(
+                Q(is_archived=False) | Q(pk=self.instance.patient_id)
+            )
+        else:
+            self.fields["patient"].queryset = Patient.objects.filter(is_archived=False)
         self.fields["patient"].empty_label = "— Choisir un patient —"
         self.fields["dentist"].queryset = get_dentists()
         self.fields["dentist"].empty_label = "— Choisir un dentiste —"
@@ -36,6 +46,12 @@ class AppointmentForm(forms.ModelForm):
             "%Y-%m-%d %H:%M",
             "%Y-%m-%d %H:%M:%S",
         ]
+        if self.instance.pk and self.instance.start and self.instance.end:
+            duration_minutes = int(
+                (self.instance.end - self.instance.start).total_seconds() // 60
+            )
+            if duration_minutes >= 1:
+                self.initial.setdefault("duration", duration_minutes)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -50,7 +66,11 @@ class AppointmentForm(forms.ModelForm):
         cleaned_data["end"] = end
         self.instance.end = end
 
-        if dentist:
+        is_cancelled = (
+            self.instance.pk is not None
+            and self.instance.status == Appointment.Status.CANCELLED
+        )
+        if dentist and not is_cancelled:
             conflicts = Appointment.objects.filter(
                 dentist=dentist,
                 start__lt=end,
@@ -71,3 +91,11 @@ class AppointmentForm(forms.ModelForm):
         if commit:
             appointment.save()
         return appointment
+
+
+class AppointmentStatusForm(forms.Form):
+    status = forms.ChoiceField(
+        label="Statut",
+        choices=Appointment.Status.choices,
+        error_messages={"invalid_choice": "Statut de rendez-vous invalide."},
+    )
