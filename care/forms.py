@@ -55,17 +55,27 @@ class PerformedActForm(forms.ModelForm):
         return act_date
 
 
-class CancelActForm(forms.Form):
-    """Formulaire d'annulation d'un acte réalisé avec motif obligatoire."""
+CANCEL_ACT_REASON_CHOICES = [
+    ("Erreur de saisie", "Erreur de saisie"),
+    ("Doublon", "Doublon"),
+    ("Acte non réalisé", "Acte non réalisé"),
+    ("Changement de plan de traitement", "Changement de plan de traitement"),
+    ("Autre motif administratif", "Autre motif administratif"),
+]
 
-    reason = forms.CharField(
+
+class CancelActForm(forms.Form):
+    """Formulaire d'annulation d'un acte réalisé avec motif administratif prédéfini."""
+
+    reason = forms.ChoiceField(
         label="Motif d'annulation",
         required=True,
-        strip=True,
-        widget=forms.Textarea(
-            attrs={"class": "form-control", "rows": 3, "required": "required"}
+        choices=[("", "— Choisir un motif —"), *CANCEL_ACT_REASON_CHOICES],
+        widget=forms.Select(
+            attrs={"class": "form-select", "required": "required"}
         ),
         error_messages={
             "required": "Le motif d'annulation est obligatoire.",
+            "invalid_choice": "Veuillez choisir un motif d'annulation valide.",
         },
     )

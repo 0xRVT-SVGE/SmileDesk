@@ -481,7 +481,7 @@ class PerformedActCancelViewTests(PerformedActViewsBaseTestCase):
         self.client.force_login(self.dentist)
         url = reverse("care:cancel", args=[self.archived_act.pk])
         self.assertEqual(
-            self.client.post(url, {"reason": "Test"}).status_code,
+            self.client.post(url, {"reason": "Erreur de saisie"}).status_code,
             404,
         )
 
@@ -490,7 +490,11 @@ class PerformedActCancelViewTests(PerformedActViewsBaseTestCase):
         url = reverse("care:cancel", args=[self.act.pk])
         detail_url = reverse("patients:detail", args=[self.patient.pk])
 
-        for bad_reason in ("", "   "):
+        for bad_reason, expected_msg in (
+            ("", "Le motif d&#x27;annulation est obligatoire."),
+            ("   ", "Veuillez choisir un motif d&#x27;annulation valide."),
+            ("Note clinique libre interdite", "Veuillez choisir un motif d&#x27;annulation valide."),
+        ):
             with self.subTest(reason=repr(bad_reason)):
                 response = self.client.post(
                     url,
@@ -498,7 +502,7 @@ class PerformedActCancelViewTests(PerformedActViewsBaseTestCase):
                     follow=True,
                 )
                 self.assertRedirects(response, detail_url)
-                self.assertContains(response, "Le motif d&#x27;annulation est obligatoire.")
+                self.assertContains(response, expected_msg)
                 self.act.refresh_from_db()
                 self.assertFalse(self.act.is_cancelled)
                 self.assertIsNone(self.act.cancelled_at)
@@ -512,25 +516,25 @@ class PerformedActCancelViewTests(PerformedActViewsBaseTestCase):
 
         first_resp = self.client.post(
             url,
-            {"reason": "  Erreur de dent  "},
+            {"reason": "Erreur de saisie"},
             follow=True,
         )
         self.assertRedirects(first_resp, detail_url)
         self.assertContains(first_resp, "a été annulé.")
-        self.assertContains(first_resp, "Erreur de dent")
+        self.assertContains(first_resp, "Erreur de saisie")
         self.assertContains(first_resp, "Nadia Boudiaf")
 
         self.act.refresh_from_db()
         self.assertTrue(self.act.is_cancelled)
         self.assertIsNotNone(self.act.cancelled_at)
         self.assertEqual(self.act.cancelled_by, self.dentist)
-        self.assertEqual(self.act.cancel_reason, "Erreur de dent")
+        self.assertEqual(self.act.cancel_reason, "Erreur de saisie")
         first_cancelled_at = self.act.cancelled_at
 
         self.client.force_login(self.other_dentist)
         second_resp = self.client.post(
             url,
-            {"reason": "Deuxième motif"},
+            {"reason": "Doublon"},
             follow=True,
         )
         self.assertRedirects(second_resp, detail_url)
@@ -539,13 +543,13 @@ class PerformedActCancelViewTests(PerformedActViewsBaseTestCase):
         self.act.refresh_from_db()
         self.assertEqual(self.act.cancelled_at, first_cancelled_at)
         self.assertEqual(self.act.cancelled_by, self.dentist)
-        self.assertEqual(self.act.cancel_reason, "Erreur de dent")
+        self.assertEqual(self.act.cancel_reason, "Erreur de saisie")
 
         with self.assertRaises(ValidationError):
             cancel_performed_act(
                 act_id=self.act.pk,
                 user=self.other_dentist,
-                reason="Encore",
+                reason="Doublon",
             )
 
     def test_patient_detail_links_visible_only_for_dentist(self):

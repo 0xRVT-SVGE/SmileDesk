@@ -175,7 +175,7 @@ class AuditIntegrationTests(TestCase):
             phone="0550223344",
         )
         secret_note = "NoteCliniqueConfidentielle88"
-        secret_reason = "MotifAnnulationActeConfidentiel88"
+        chosen_reason = "Erreur de saisie"
 
         self.client.force_login(self.secretary)
         resp_forbidden = self.client.post(
@@ -210,19 +210,19 @@ class AuditIntegrationTests(TestCase):
 
         response = self.client.post(
             reverse("care:cancel", args=[act.pk]),
-            {"reason": secret_reason},
+            {"reason": chosen_reason},
         )
         self.assertEqual(response.status_code, 302)
         cancelled_log = AuditLog.objects.get(action=AuditLog.Action.ACT_CANCELLED)
         self.assertEqual(cancelled_log.user, self.dentist)
         self.assertEqual(cancelled_log.object_type, AuditLog.ObjectType.PERFORMED_ACT)
         self.assertEqual(cancelled_log.object_id, act.pk)
-        _assert_no_sensitive_data(self, cancelled_log, [secret_note, secret_reason])
+        _assert_no_sensitive_data(self, cancelled_log, [secret_note, chosen_reason])
 
         # Double annulation : aucune entrée supplémentaire
         self.client.post(
             reverse("care:cancel", args=[act.pk]),
-            {"reason": "Seconde tentative"},
+            {"reason": "Doublon"},
         )
         self.assertEqual(
             AuditLog.objects.filter(action=AuditLog.Action.ACT_CANCELLED).count(),
