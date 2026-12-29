@@ -14,3 +14,4 @@
 - 2026-12-28 : sauvegarde et données de démo confiées à Mourad ; le binôme garde les RDV, le test de restauration et le README
 - 2026-12-28 (proposé) : pas de désarchivage dans le MVP ; un patient archivé reste en 404
 - 2026-12-28 (proposé) : les RDV d'un patient archivé restent dans l'agenda, marqués « (archivé) », sans lien ; l'archivage avertit si le solde n'est pas nul
+- 2026-12-29 : Mourad a fait le modèle RDV (`appointments.Appointment`, fusionné) et reprend la vue semaine ; répartition ajustée en conséquence (Mourad : `seed_demo`, vue semaine, revue des droits ; binôme : liste et création, modification et statuts, restauration testée, README)

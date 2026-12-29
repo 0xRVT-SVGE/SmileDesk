@@ -28,6 +28,9 @@
     <!-- Bootstrap JavaScript local -->
     <script src="{% static 'vendor/bootstrap/js/bootstrap.bundle.min.js' %}"></script>
 
+    <!-- Protection contre le double envoi des formulaires POST -->
+    <script src="{% static 'js/prevent-double-submit.js' %}"></script>
+
     {% block extra_js %}
     {% endblock %}
 

@@ -89,7 +89,7 @@ def patient_edit(request, pk):
         if form.is_valid():
             patient = form.save()
             messages.success(request, f"Le patient {patient} a été mis à jour.")
-            return redirect("patients:list")
+            return redirect("patients:detail", pk=patient.pk)
     else:
         form = form_class(instance=patient)
 
