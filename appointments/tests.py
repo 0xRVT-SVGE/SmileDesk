@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
@@ -18,6 +18,7 @@ from .services import (
     OVERLAP_ERROR_MESSAGE,
     REACTIVATION_OVERLAP_ERROR_MESSAGE,
     get_dentists,
+    get_week_bounds,
 )
 
 ALGIERS = ZoneInfo("Africa/Algiers")
@@ -1037,3 +1038,275 @@ class AppointmentEditAndStatusTests(TestCase):
         )
         self.assertEqual(bad_post.status_code, 200)
         self.assertIn("dentist", bad_post.context["form"].errors)
+
+
+class AppointmentWeekViewTests(TestCase):
+    def setUp(self):
+        self.dentist_a = User.objects.create_user(
+            username="dr_week_a",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Amine",
+            last_name="Benali",
+        )
+        self.dentist_b = User.objects.create_user(
+            username="dr_week_b",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Lina",
+            last_name="Toumi",
+        )
+        self.inactive_dentist = User.objects.create_user(
+            username="dr_week_inactif",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Nabil",
+            last_name="Inactif",
+            is_active=False,
+        )
+        self.secretary = User.objects.create_user(
+            username="sec_week",
+            password="test-password-123!",
+            role=User.Role.SECRETARY,
+            first_name="Sara",
+            last_name="Khelifi",
+        )
+        self.admin_user = User.objects.create_superuser(
+            username="admin_week",
+            email="admin_week@example.test",
+            password="test-password-123!",
+        )
+        self.patient = Patient.objects.create(
+            last_name="Mansouri",
+            first_name="Karim",
+            phone="0550001122",
+        )
+        self.archived_patient = Patient.objects.create(
+            last_name="Zidane",
+            first_name="Nadia",
+            phone="0550009988",
+            is_archived=True,
+        )
+        self.list_url = reverse("appointments:list")
+        # Semaine de référence : dimanche 27/12/2026 au samedi 02/01/2027
+        self.sunday = date(2026, 12, 27)
+        self.wednesday = date(2026, 12, 30)
+        self.saturday = date(2027, 1, 2)
+
+    def _local_dt(self, target_date, hour, minute=0):
+        return timezone.make_aware(
+            datetime.combine(target_date, time(hour, minute)),
+            ALGIERS,
+        )
+
+    def _make_appt(
+        self,
+        patient=None,
+        dentist=None,
+        target_date=None,
+        hour=9,
+        minute=0,
+        duration=30,
+        status=Appointment.Status.SCHEDULED,
+        reason="Consultation",
+    ):
+        start = self._local_dt(target_date or self.wednesday, hour, minute)
+        return Appointment.objects.create(
+            patient=patient or self.patient,
+            dentist=dentist or self.dentist_a,
+            start=start,
+            end=start + timedelta(minutes=duration),
+            reason=reason,
+            status=status,
+            created_by=self.secretary,
+        )
+
+    def test_permissions_on_week_view(self):
+        week_url = f"{self.list_url}?view=week"
+        response = self.client.get(week_url)
+        self.assertRedirects(response, f"/login/?next={week_url}")
+
+        self.client.force_login(self.admin_user)
+        self.assertEqual(
+            self.client.get(self.list_url, {"view": "week"}).status_code, 403
+        )
+
+        for user in (self.dentist_a, self.secretary):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                resp = self.client.get(self.list_url, {"view": "week"})
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.context["view"], "week")
+
+    def test_get_week_bounds_sunday_to_saturday(self):
+        for ref_date in (self.sunday, self.wednesday, self.saturday):
+            with self.subTest(ref_date=ref_date):
+                start, end = get_week_bounds(ref_date)
+                self.assertEqual(start, self.sunday)
+                self.assertEqual(end, self.saturday)
+                self.assertEqual(start.weekday(), 6)  # dimanche
+                self.assertEqual(end.weekday(), 5)  # samedi
+
+    def test_week_view_shows_only_sunday_to_saturday_and_groups_by_day(self):
+        prev_sat_appt = self._make_appt(
+            target_date=self.sunday - timedelta(days=1),
+            reason="Samedi précédent",
+        )
+        sun_appt = self._make_appt(
+            target_date=self.sunday, hour=9, reason="Dimanche inclus"
+        )
+        wed_appt = self._make_appt(
+            target_date=self.wednesday, hour=10, reason="Mercredi inclus"
+        )
+        sat_appt = self._make_appt(
+            target_date=self.saturday, hour=23, minute=30, duration=30, reason="Samedi inclus"
+        )
+        next_sun_appt = self._make_appt(
+            target_date=self.saturday + timedelta(days=1),
+            hour=0,
+            minute=0,
+            reason="Dimanche suivant",
+        )
+
+        self.client.force_login(self.secretary)
+        response = self.client.get(
+            self.list_url, {"view": "week", "date": self.wednesday.isoformat()}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["week_start"], self.sunday)
+        self.assertEqual(response.context["week_end"], self.saturday)
+
+        week_days = response.context["week_days"]
+        self.assertEqual(len(week_days), 7)
+        self.assertEqual(week_days[0]["date"], self.sunday)
+        self.assertEqual(week_days[0]["appointments"], [sun_appt])
+        self.assertEqual(week_days[3]["date"], self.wednesday)
+        self.assertEqual(week_days[3]["appointments"], [wed_appt])
+        self.assertEqual(week_days[6]["date"], self.saturday)
+        self.assertEqual(week_days[6]["appointments"], [sat_appt])
+
+        self.assertContains(response, "Dimanche inclus")
+        self.assertContains(response, "Mercredi inclus")
+        self.assertContains(response, "Samedi inclus")
+        self.assertNotContains(response, prev_sat_appt.reason)
+        self.assertNotContains(response, next_sun_appt.reason)
+        self.assertContains(response, "semaine du 27/12/2026 au 02/01/2027")
+
+    def test_week_view_filters_by_dentist_and_excludes_inactive_dentists(self):
+        appt_a = self._make_appt(dentist=self.dentist_a, hour=9, reason="RDV A")
+        appt_b = self._make_appt(dentist=self.dentist_b, hour=10, reason="RDV B")
+        self.client.force_login(self.secretary)
+
+        filtered = self.client.get(
+            self.list_url,
+            {
+                "view": "week",
+                "date": self.wednesday.isoformat(),
+                "dentist": self.dentist_a.pk,
+            },
+        )
+        self.assertEqual(filtered.status_code, 200)
+        self.assertContains(filtered, appt_a.reason)
+        self.assertNotContains(filtered, appt_b.reason)
+        self.assertNotIn(self.inactive_dentist, list(filtered.context["dentists"]))
+        self.assertContains(
+            filtered,
+            f'name="view" value="week"',
+        )
+
+        invalid_dentist = self.client.get(
+            self.list_url,
+            {"view": "week", "date": self.wednesday.isoformat(), "dentist": "abc"},
+        )
+        self.assertEqual(invalid_dentist.status_code, 200)
+        self.assertContains(invalid_dentist, appt_a.reason)
+        self.assertContains(invalid_dentist, appt_b.reason)
+
+    def test_week_view_navigation_and_toggle_links(self):
+        today = timezone.localdate()
+        self.client.force_login(self.dentist_a)
+        response = self.client.get(
+            self.list_url,
+            {
+                "view": "week",
+                "date": self.wednesday.isoformat(),
+                "dentist": self.dentist_a.pk,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+
+        prev_week = (self.sunday - timedelta(days=7)).isoformat()
+        next_week = (self.sunday + timedelta(days=7)).isoformat()
+        self.assertContains(
+            response,
+            f"?view=week&amp;date={prev_week}&amp;dentist={self.dentist_a.pk}",
+        )
+        self.assertContains(
+            response,
+            f"?view=week&amp;date={next_week}&amp;dentist={self.dentist_a.pk}",
+        )
+        self.assertContains(
+            response,
+            f"?view=week&amp;date={today.isoformat()}&amp;dentist={self.dentist_a.pk}",
+        )
+        # Bascule vers jour en conservant date et dentiste
+        self.assertContains(
+            response,
+            f"?view=day&amp;date={self.wednesday.isoformat()}&amp;dentist={self.dentist_a.pk}",
+        )
+        # Lien sur un en-tête de jour vers la vue jour
+        self.assertContains(
+            response,
+            f"?view=day&amp;date={self.sunday.isoformat()}&amp;dentist={self.dentist_a.pk}",
+        )
+        # Lien réinitialiser conserve view et date
+        self.assertContains(
+            response,
+            f'?view=week&amp;date={self.wednesday.isoformat()}"',
+        )
+
+    def test_week_view_archived_patient_shown_without_link(self):
+        self._make_appt(patient=self.patient, hour=9, reason="Actif semaine")
+        self._make_appt(
+            patient=self.archived_patient, hour=10, reason="Archivé semaine"
+        )
+        self.client.force_login(self.secretary)
+
+        response = self.client.get(
+            self.list_url, {"view": "week", "date": self.wednesday.isoformat()}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response, reverse("patients:detail", args=[self.patient.pk])
+        )
+        self.assertContains(response, f"{self.archived_patient} (archivé)")
+        self.assertNotContains(
+            response, reverse("patients:detail", args=[self.archived_patient.pk])
+        )
+
+    def test_week_view_empty_state_and_invalid_params(self):
+        today = timezone.localdate()
+        self.client.force_login(self.secretary)
+
+        empty_resp = self.client.get(
+            self.list_url, {"view": "week", "date": self.wednesday.isoformat()}
+        )
+        self.assertEqual(empty_resp.status_code, 200)
+        self.assertFalse(empty_resp.context["has_week_appointments"])
+        self.assertContains(
+            empty_resp, "Aucun rendez-vous prévu du 27/12/2026 au 02/01/2027."
+        )
+
+        for bad_date in ("pas-une-date", "1999-12-31", "2101-01-01", "9999-12-31"):
+            with self.subTest(date=bad_date):
+                resp = self.client.get(
+                    self.list_url, {"view": "week", "date": bad_date}
+                )
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.context["view"], "week")
+                self.assertEqual(resp.context["selected_date"], today)
+                self.assertContains(resp, "Date invalide")
+
+        unknown_view = self.client.get(self.list_url, {"view": "month"})
+        self.assertEqual(unknown_view.status_code, 200)
+        self.assertEqual(unknown_view.context["view"], "day")

@@ -16,7 +16,10 @@ from .services import (
     create_appointment,
     get_day_appointments,
     get_dentists,
+    get_week_appointments,
+    get_week_bounds,
     parse_agenda_date,
+    parse_agenda_view,
     update_appointment,
     update_appointment_status,
 )
@@ -31,10 +34,13 @@ def _redirect_to_appointment_day(appointment: Appointment):
 @require_GET
 def appointment_list(request):
     selected_date, is_invalid_date = parse_agenda_date(request.GET.get("date"))
+    view = parse_agenda_view(request.GET.get("view"))
     if is_invalid_date:
         messages.warning(
             request,
-            "Date invalide. Affichage de la journée d'aujourd'hui.",
+            "Date invalide. Affichage de la période d'aujourd'hui."
+            if view == "week"
+            else "Date invalide. Affichage de la journée d'aujourd'hui.",
         )
 
     dentists = get_dentists()
@@ -43,23 +49,39 @@ def appointment_list(request):
     if raw_dentist.isdigit():
         selected_dentist = dentists.filter(pk=int(raw_dentist)).first()
 
-    appointments = get_day_appointments(selected_date, selected_dentist)
     today = timezone.localdate()
+    context = {
+        "view": view,
+        "selected_date": selected_date,
+        "today": today,
+        "dentists": dentists,
+        "selected_dentist_id": selected_dentist.pk if selected_dentist else None,
+        "status_choices": Appointment.Status.choices,
+    }
 
-    return render(
-        request,
-        "appointments/appointment_list.html",
-        {
-            "appointments": appointments,
-            "selected_date": selected_date,
-            "prev_date": selected_date - timedelta(days=1),
-            "next_date": selected_date + timedelta(days=1),
-            "today": today,
-            "dentists": dentists,
-            "selected_dentist_id": selected_dentist.pk if selected_dentist else None,
-            "status_choices": Appointment.Status.choices,
-        },
-    )
+    if view == "week":
+        week_start, week_end = get_week_bounds(selected_date)
+        week_days = get_week_appointments(week_start, selected_dentist)
+        context.update(
+            {
+                "week_start": week_start,
+                "week_end": week_end,
+                "week_days": week_days,
+                "has_week_appointments": any(day["appointments"] for day in week_days),
+                "prev_date": week_start - timedelta(days=7),
+                "next_date": week_start + timedelta(days=7),
+            }
+        )
+    else:
+        context.update(
+            {
+                "appointments": get_day_appointments(selected_date, selected_dentist),
+                "prev_date": selected_date - timedelta(days=1),
+                "next_date": selected_date + timedelta(days=1),
+            }
+        )
+
+    return render(request, "appointments/appointment_list.html", context)
 
 
 @role_required(User.Role.DENTIST, User.Role.SECRETARY)

@@ -44,6 +44,21 @@ def parse_agenda_date(raw_date: str | None) -> tuple[date, bool]:
     return parsed, False
 
 
+def parse_agenda_view(raw_view: str | None) -> str:
+    """Retourne 'week' ou 'day' (par défaut) selon le paramètre GET view."""
+    if raw_view and raw_view.strip().lower() == "week":
+        return "week"
+    return "day"
+
+
+def get_week_bounds(target_date: date) -> tuple[date, date]:
+    """Retourne le couple (dimanche, samedi) de la semaine contenant target_date."""
+    days_since_sunday = (target_date.weekday() + 1) % 7
+    week_start = target_date - timedelta(days=days_since_sunday)
+    week_end = week_start + timedelta(days=6)
+    return week_start, week_end
+
+
 def get_dentists(include_dentist_id: int | None = None):
     """Retourne les praticiens actifs ayant le rôle dentiste, triés par nom.
 
@@ -74,6 +89,43 @@ def get_day_appointments(target_date: date, dentist: User | None = None):
     if dentist is not None:
         queryset = queryset.filter(dentist=dentist)
     return queryset
+
+
+def get_week_appointments(
+    week_start: date, dentist: User | None = None
+) -> list[dict]:
+    """Retourne les 7 jours (dimanche à samedi) avec leurs rendez-vous (heure locale)."""
+    tz = timezone.get_current_timezone()
+    range_start = timezone.make_aware(datetime.combine(week_start, time.min), tz)
+    range_end = timezone.make_aware(
+        datetime.combine(week_start + timedelta(days=7), time.min), tz
+    )
+
+    queryset = (
+        Appointment.objects.select_related("patient", "dentist")
+        .filter(start__gte=range_start, start__lt=range_end)
+        .order_by("start", "id")
+    )
+    if dentist is not None:
+        queryset = queryset.filter(dentist=dentist)
+
+    grouped: dict[date, list[Appointment]] = {
+        week_start + timedelta(days=offset): [] for offset in range(7)
+    }
+    for appointment in queryset:
+        local_day = timezone.localtime(appointment.start, tz).date()
+        if local_day in grouped:
+            grouped[local_day].append(appointment)
+
+    today = timezone.localdate()
+    return [
+        {
+            "date": day_date,
+            "appointments": day_appointments,
+            "is_today": day_date == today,
+        }
+        for day_date, day_appointments in grouped.items()
+    ]
 
 
 def create_appointment(form, created_by: User) -> Appointment:
