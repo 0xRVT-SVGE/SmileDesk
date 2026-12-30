@@ -29,6 +29,11 @@
                          <a class="nav-link {% if request.path|slice:':10' == '/patients/' %}active{% endif %}"
        href="/patients/">Patients</a>
                         </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link {% if request.path == '/payments/summary/' %}active{% endif %}"
+                               href="{% url 'payments:summary' %}">Caisse</a>
+                        </li>
                     {% endif %}
                 </ul>
                 <ul class="navbar-nav ms-auto">

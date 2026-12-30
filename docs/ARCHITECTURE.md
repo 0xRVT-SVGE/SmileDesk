@@ -67,6 +67,7 @@ D = dentiste, S = secrétaire.
 | `/patients/<id>/acts/new/` | GET, POST | D | act_type, date, tooth, price, clinical_note |
 | `/acts/<id>/cancel/` | POST | D | reason |
 | `/patients/<id>/payments/new/` | GET, POST | D, S | amount, method |
+| `/payments/summary/` | GET | D, S | date |
 | `/payments/<id>/cancel/` | POST | D | reason |
 | `/admin/` | | admin | comptes, catalogue, journal d'audit (lecture seule) |
 

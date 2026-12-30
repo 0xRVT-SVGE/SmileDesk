@@ -1,8 +1,9 @@
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import DecimalField, Sum, Value
+from django.db.models import Count, DecimalField, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -10,10 +11,168 @@ from accounts.models import User
 from audit.models import AuditLog
 from audit.services import log
 from care.models import PerformedAct
+from patients.models import Patient
 
 from .models import Payment
 
 ZERO_AMOUNT = Decimal("0.00")
+MIN_SUMMARY_YEAR = 2000
+MAX_SUMMARY_YEAR = 2100
+
+
+def parse_summary_date(raw_date: str | None) -> tuple[date, bool]:
+    """Convertit un paramètre GET date (YYYY-MM-DD) sans lever d'erreur 500."""
+    if not raw_date or not raw_date.strip():
+        return timezone.localdate(), False
+
+    try:
+        parsed = date.fromisoformat(raw_date.strip())
+    except ValueError:
+        return timezone.localdate(), True
+
+    if not (MIN_SUMMARY_YEAR <= parsed.year <= MAX_SUMMARY_YEAR):
+        return timezone.localdate(), True
+
+    return parsed, False
+
+
+def get_daily_summary(target_date: date) -> dict:
+    """Retourne les encaissements non annulés d'une journée (heure locale) et leurs totaux."""
+    tz = timezone.get_current_timezone()
+    day_start = timezone.make_aware(datetime.combine(target_date, time.min), tz)
+    day_end = timezone.make_aware(
+        datetime.combine(target_date + timedelta(days=1), time.min), tz
+    )
+    aggregate_field = DecimalField(max_digits=12, decimal_places=2)
+
+    base_qs = Payment.objects.filter(
+        paid_at__gte=day_start,
+        paid_at__lt=day_end,
+        cancelled_at__isnull=True,
+    )
+    method_rows = base_qs.values("method").annotate(
+        total=Coalesce(Sum("amount"), Value(ZERO_AMOUNT), output_field=aggregate_field),
+        count=Count("id"),
+    )
+    totals_by_method_map = {
+        row["method"]: (row["total"].quantize(ZERO_AMOUNT), row["count"])
+        for row in method_rows
+    }
+    by_method = []
+    grand_total = ZERO_AMOUNT
+    total_count = 0
+    for value, label in Payment.Method.choices:
+        method_total, method_count = totals_by_method_map.get(value, (ZERO_AMOUNT, 0))
+        by_method.append(
+            {
+                "method": value,
+                "label": label,
+                "total": method_total,
+                "count": method_count,
+            }
+        )
+        grand_total += method_total
+        total_count += method_count
+
+    payments = list(
+        base_qs.select_related("patient", "received_by")
+        .only(
+            "id",
+            "paid_at",
+            "amount",
+            "method",
+            "patient__id",
+            "patient__last_name",
+            "patient__first_name",
+            "patient__is_archived",
+            "received_by__id",
+            "received_by__username",
+            "received_by__first_name",
+            "received_by__last_name",
+        )
+        .order_by("paid_at", "id")
+    )
+    return {
+        "total": grand_total.quantize(ZERO_AMOUNT),
+        "count": total_count,
+        "by_method": by_method,
+        "payments": payments,
+    }
+
+
+def get_patients_with_balance_due() -> list[dict]:
+    """Retourne les patients ayant un reste dû > 0, triés du plus grand au plus petit.
+
+    Utilise deux agrégations séparées (sans produit cartésien actes × paiements)
+    et un nombre constant de requêtes, sans charger de champ clinique.
+    """
+    aggregate_field = DecimalField(max_digits=12, decimal_places=2)
+
+    acts_rows = (
+        PerformedAct.objects.filter(cancelled_at__isnull=True)
+        .values("patient_id")
+        .annotate(
+            total=Coalesce(Sum("price"), Value(ZERO_AMOUNT), output_field=aggregate_field)
+        )
+        .values_list("patient_id", "total")
+    )
+    acts_by_patient = {
+        patient_id: total.quantize(ZERO_AMOUNT) for patient_id, total in acts_rows
+    }
+    if not acts_by_patient:
+        return []
+
+    payments_rows = (
+        Payment.objects.filter(
+            cancelled_at__isnull=True,
+            patient_id__in=acts_by_patient.keys(),
+        )
+        .values("patient_id")
+        .annotate(
+            total=Coalesce(
+                Sum("amount"), Value(ZERO_AMOUNT), output_field=aggregate_field
+            )
+        )
+        .values_list("patient_id", "total")
+    )
+    payments_by_patient = {
+        patient_id: total.quantize(ZERO_AMOUNT) for patient_id, total in payments_rows
+    }
+
+    due_by_patient = {}
+    for patient_id, acts_total in acts_by_patient.items():
+        payments_total = payments_by_patient.get(patient_id, ZERO_AMOUNT)
+        due = (acts_total - payments_total).quantize(ZERO_AMOUNT)
+        if due > ZERO_AMOUNT:
+            due_by_patient[patient_id] = (acts_total, payments_total, due)
+
+    if not due_by_patient:
+        return []
+
+    patients = Patient.objects.filter(pk__in=due_by_patient.keys()).only(
+        "id",
+        "last_name",
+        "first_name",
+        "is_archived",
+    )
+    debtors = [
+        {
+            "patient": patient,
+            "acts_total": due_by_patient[patient.pk][0],
+            "payments_total": due_by_patient[patient.pk][1],
+            "balance_due": due_by_patient[patient.pk][2],
+        }
+        for patient in patients
+    ]
+    debtors.sort(
+        key=lambda row: (
+            -row["balance_due"],
+            row["patient"].last_name.lower(),
+            row["patient"].first_name.lower(),
+            row["patient"].pk,
+        )
+    )
+    return debtors
 
 
 def balance(patient) -> Decimal:

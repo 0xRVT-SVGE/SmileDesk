@@ -1,11 +1,12 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from django.contrib import admin
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -522,3 +523,343 @@ class PaymentViewsTests(TestCase):
         adv_resp = self.client.get(detail_url)
         self.assertContains(adv_resp, "Avance : 1000,00 DA")
         self.assertContains(adv_resp, "dispose d'une avance de")
+
+
+class PaymentSummaryTests(TestCase):
+    def setUp(self):
+        self.dentist = User.objects.create_user(
+            username="dr_sum",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Amine",
+            last_name="Benali",
+        )
+        self.secretary = User.objects.create_user(
+            username="sec_sum",
+            password="test-password-123!",
+            role=User.Role.SECRETARY,
+            first_name="Sara",
+            last_name="Khelifi",
+        )
+        self.admin_user = User.objects.create_superuser(
+            username="admin_sum",
+            email="admin_sum@example.test",
+            password="test-password-123!",
+        )
+        self.act_type = ActType.objects.create(
+            label="Soin test",
+            default_price=Decimal("3000.00"),
+        )
+        self.url = reverse("payments:summary")
+        self.today = timezone.localdate()
+        self.tz = timezone.get_current_timezone()
+
+    def _aware(self, target_date, hour, minute=0):
+        return timezone.make_aware(
+            datetime.combine(target_date, time(hour, minute)),
+            self.tz,
+        )
+
+    def test_permissions_and_http_method(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("accounts:login"), response.url)
+
+        self.client.force_login(self.admin_user)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+        for user in (self.dentist, self.secretary):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                self.assertEqual(self.client.get(self.url).status_code, 200)
+                self.assertEqual(self.client.post(self.url).status_code, 405)
+
+    def test_daily_summary_defaults_to_today_and_excludes_cancelled(self):
+        patient = Patient.objects.create(
+            last_name="Ziani",
+            first_name="Mourad",
+            phone="0550112233",
+        )
+        other_day = self.today - timedelta(days=1)
+
+        Payment.objects.create(
+            patient=patient,
+            amount=Decimal("2000.00"),
+            method=Payment.Method.CASH,
+            paid_at=self._aware(self.today, 9, 30),
+            received_by=self.secretary,
+        )
+        Payment.objects.create(
+            patient=patient,
+            amount=Decimal("1500.50"),
+            method=Payment.Method.CASH,
+            paid_at=self._aware(self.today, 14, 0),
+            received_by=self.dentist,
+        )
+        Payment.objects.create(
+            patient=patient,
+            amount=Decimal("4000.00"),
+            method=Payment.Method.CARD,
+            paid_at=self._aware(self.today, 16, 15),
+            received_by=self.secretary,
+        )
+        # Paiement annulé du jour : exclu
+        Payment.objects.create(
+            patient=patient,
+            amount=Decimal("9000.00"),
+            method=Payment.Method.OTHER,
+            paid_at=self._aware(self.today, 11, 0),
+            received_by=self.secretary,
+            cancelled_at=timezone.now(),
+            cancelled_by=self.dentist,
+            cancel_reason="Erreur de saisie",
+        )
+        # Paiement de la veille : exclu de la vue d'aujourd'hui
+        Payment.objects.create(
+            patient=patient,
+            amount=Decimal("500.00"),
+            method=Payment.Method.OTHER,
+            paid_at=self._aware(other_day, 23, 59),
+            received_by=self.secretary,
+        )
+
+        self.client.force_login(self.secretary)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["selected_date"], self.today)
+
+        summary = response.context["daily_summary"]
+        self.assertEqual(summary["total"], Decimal("7500.50"))
+        self.assertEqual(summary["count"], 3)
+        by_method = {entry["method"]: entry for entry in summary["by_method"]}
+        self.assertEqual(by_method[Payment.Method.CASH]["total"], Decimal("3500.50"))
+        self.assertEqual(by_method[Payment.Method.CASH]["count"], 2)
+        self.assertEqual(by_method[Payment.Method.CARD]["total"], Decimal("4000.00"))
+        self.assertEqual(by_method[Payment.Method.CARD]["count"], 1)
+        self.assertEqual(by_method[Payment.Method.OTHER]["total"], Decimal("0.00"))
+        self.assertEqual(by_method[Payment.Method.OTHER]["count"], 0)
+        self.assertNotContains(response, "9000,00 DA")
+        self.assertContains(response, "7500,50 DA")
+
+        # Filtrage sur la veille
+        prev_resp = self.client.get(f"{self.url}?date={other_day.isoformat()}")
+        self.assertEqual(prev_resp.status_code, 200)
+        self.assertEqual(prev_resp.context["selected_date"], other_day)
+        self.assertEqual(prev_resp.context["daily_summary"]["total"], Decimal("500.00"))
+        self.assertEqual(prev_resp.context["daily_summary"]["count"], 1)
+
+    def test_invalid_date_falls_back_to_today_without_500(self):
+        self.client.force_login(self.dentist)
+        for bad_date in ("not-a-date", "2026-13-45", "9999-12-31", "0001-01-01"):
+            with self.subTest(bad_date=bad_date):
+                response = self.client.get(f"{self.url}?date={bad_date}")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context["selected_date"], self.today)
+                self.assertContains(
+                    response,
+                    "Date invalide. Affichage de la journée d&#x27;aujourd&#x27;hui.",
+                )
+
+    def test_debtors_sorted_no_cartesian_product_and_archived_without_link(self):
+        # Patient A : plusieurs actes ET plusieurs paiements (teste l'absence de produit cartésien)
+        patient_a = Patient.objects.create(
+            last_name="Amrani", first_name="Karim", phone="0550000001"
+        )
+        PerformedAct.objects.create(
+            patient=patient_a, dentist=self.dentist, act_type=self.act_type, price=Decimal("5000.00")
+        )
+        PerformedAct.objects.create(
+            patient=patient_a, dentist=self.dentist, act_type=self.act_type, price=Decimal("3000.00")
+        )
+        PerformedAct.objects.create(
+            patient=patient_a,
+            dentist=self.dentist,
+            act_type=self.act_type,
+            price=Decimal("4000.00"),
+            cancelled_at=timezone.now(),
+            cancelled_by=self.dentist,
+            cancel_reason="Doublon",
+        )
+        Payment.objects.create(
+            patient=patient_a, amount=Decimal("1000.00"), method=Payment.Method.CASH, received_by=self.secretary
+        )
+        Payment.objects.create(
+            patient=patient_a, amount=Decimal("1500.00"), method=Payment.Method.CARD, received_by=self.secretary
+        )
+        Payment.objects.create(
+            patient=patient_a,
+            amount=Decimal("2000.00"),
+            method=Payment.Method.OTHER,
+            received_by=self.secretary,
+            cancelled_at=timezone.now(),
+            cancelled_by=self.dentist,
+            cancel_reason="Erreur",
+        )
+        # Reste dû A = 8000 - 2500 = 5500.00
+
+        # Patient B archivé : reste dû = 7000.00 (doit apparaître en premier, sans lien)
+        patient_archived = Patient.objects.create(
+            last_name="Bensaid",
+            first_name="Nadia",
+            phone="0550000002",
+            is_archived=True,
+        )
+        PerformedAct.objects.create(
+            patient=patient_archived,
+            dentist=self.dentist,
+            act_type=self.act_type,
+            price=Decimal("7000.00"),
+        )
+        Payment.objects.create(
+            patient=patient_archived,
+            amount=Decimal("1000.00"),
+            method=Payment.Method.CASH,
+            received_by=self.secretary,
+        )
+        # Reste dû B = 6000.00
+
+        # Patient C soldé : exclu
+        patient_settled = Patient.objects.create(
+            last_name="Charef", first_name="Lina", phone="0550000003"
+        )
+        PerformedAct.objects.create(
+            patient=patient_settled,
+            dentist=self.dentist,
+            act_type=self.act_type,
+            price=Decimal("2000.00"),
+        )
+        Payment.objects.create(
+            patient=patient_settled,
+            amount=Decimal("2000.00"),
+            method=Payment.Method.CASH,
+            received_by=self.secretary,
+        )
+
+        # Patient D en avance : exclu
+        patient_advance = Patient.objects.create(
+            last_name="Djebbar", first_name="Sami", phone="0550000004"
+        )
+        PerformedAct.objects.create(
+            patient=patient_advance,
+            dentist=self.dentist,
+            act_type=self.act_type,
+            price=Decimal("1000.00"),
+        )
+        Payment.objects.create(
+            patient=patient_advance,
+            amount=Decimal("3000.00"),
+            method=Payment.Method.CARD,
+            received_by=self.secretary,
+        )
+
+        self.client.force_login(self.secretary)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+
+        debtors = response.context["debtors"]
+        self.assertEqual(
+            [row["patient"].pk for row in debtors],
+            [patient_archived.pk, patient_a.pk],
+        )
+        self.assertEqual(debtors[0]["balance_due"], Decimal("6000.00"))
+        self.assertEqual(debtors[1]["acts_total"], Decimal("8000.00"))
+        self.assertEqual(debtors[1]["payments_total"], Decimal("2500.00"))
+        self.assertEqual(debtors[1]["balance_due"], Decimal("5500.00"))
+        self.assertEqual(response.context["total_due"], Decimal("11500.00"))
+
+        html = response.content.decode("utf-8")
+        debtors_html = html.split("Patients avec reste dû", 1)[1]
+        self.assertIn("Bensaid Nadia (archivé)", debtors_html)
+        self.assertNotIn(
+            reverse("patients:detail", args=[patient_archived.pk]),
+            html,
+        )
+        self.assertIn(
+            reverse("patients:detail", args=[patient_a.pk]),
+            debtors_html,
+        )
+        self.assertNotIn("Charef Lina", debtors_html)
+        self.assertNotIn("Djebbar Sami", debtors_html)
+
+    def test_query_count_is_constant_without_n_plus_one(self):
+        self.client.force_login(self.secretary)
+
+        def create_debtor(idx):
+            patient = Patient.objects.create(
+                last_name=f"Patient{idx}",
+                first_name="Test",
+                phone=f"05500000{idx:02d}",
+            )
+            PerformedAct.objects.create(
+                patient=patient,
+                dentist=self.dentist,
+                act_type=self.act_type,
+                price=Decimal("3000.00") + Decimal(idx * 100),
+            )
+            Payment.objects.create(
+                patient=patient,
+                amount=Decimal("500.00"),
+                method=Payment.Method.CASH,
+                received_by=self.secretary,
+            )
+
+        create_debtor(1)
+        with CaptureQueriesContext(connection) as ctx_one:
+            self.assertEqual(self.client.get(self.url).status_code, 200)
+
+        for i in range(2, 8):
+            create_debtor(i)
+        with CaptureQueriesContext(connection) as ctx_many:
+            self.assertEqual(self.client.get(self.url).status_code, 200)
+
+        self.assertEqual(len(ctx_one.captured_queries), len(ctx_many.captured_queries))
+
+    def test_no_clinical_data_in_sql_context_or_html(self):
+        allergy_sentinel = "ALLERGIE_CAISSE_SECRET_111"
+        history_sentinel = "ANTECEDENT_CAISSE_SECRET_222"
+        note_sentinel = "NOTE_CLINIQUE_CAISSE_SECRET_333"
+
+        patient = Patient.objects.create(
+            last_name="Secret",
+            first_name="Test",
+            phone="0550999888",
+            allergies=allergy_sentinel,
+            medical_history=history_sentinel,
+        )
+        PerformedAct.objects.create(
+            patient=patient,
+            dentist=self.dentist,
+            act_type=self.act_type,
+            price=Decimal("4000.00"),
+            clinical_note=note_sentinel,
+        )
+        Payment.objects.create(
+            patient=patient,
+            amount=Decimal("1000.00"),
+            method=Payment.Method.CASH,
+            received_by=self.secretary,
+        )
+
+        for user in (self.dentist, self.secretary):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                with CaptureQueriesContext(connection) as ctx:
+                    response = self.client.get(self.url)
+                self.assertEqual(response.status_code, 200)
+
+                sql_text = " ".join(q["sql"] for q in ctx.captured_queries).lower()
+                for forbidden_col in ("clinical_note", "allergies", "medical_history"):
+                    self.assertNotIn(forbidden_col, sql_text)
+
+                body = response.content.decode("utf-8")
+                contexts = (
+                    response.context
+                    if isinstance(response.context, list)
+                    else [response.context]
+                )
+                ctx_repr = " ".join(
+                    repr(c.flatten() if hasattr(c, "flatten") else c) for c in contexts
+                )
+                for sentinel in (allergy_sentinel, history_sentinel, note_sentinel):
+                    self.assertNotIn(sentinel, body)
+                    self.assertNotIn(sentinel, ctx_repr)
