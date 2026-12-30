@@ -172,7 +172,6 @@ En cas d'erreur, `--single-transaction` annule l'opération. Vérifiez que la ba
 
 ## Limites connues
 
-- **Authentification** : aucun blocage ni temporisation après plusieurs mots de passe faux.
 - **Agenda** : seule la vue jour (`/appointments/`) est implémentée à ce stade ; la vue semaine (`view=week`) et la revue finale des droits / tests de sécurité restent à faire (voir `docs/STATUS.md`).
 - **Exécution PowerShell sous Windows** : la politique d'exécution par défaut bloque les scripts `.ps1` (utiliser `powershell -ExecutionPolicy Bypass -File ...` ou adapter la politique).
 - **Patients archivés** : pas de désarchivage dans le MVP ; un patient archivé renvoie `404` sur sa fiche, ses actes et ses paiements. Ses rendez-vous restent visibles dans l'agenda avec la mention « (archivé) » et sans lien vers la fiche.

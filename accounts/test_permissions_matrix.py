@@ -3,6 +3,7 @@
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
+from django.core.cache import cache
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -116,6 +117,9 @@ class PermissionsMatrixTests(TestCase):
         cls.free_start_str = f"{cls.today.isoformat()}T14:00"
         cls.edit_start_str = f"{cls.today.isoformat()}T15:00"
 
+    def setUp(self):
+        cache.clear()
+
     def _login(self, profile: str):
         self.client.logout()
         if profile == "anonymous":
@@ -140,6 +144,7 @@ class PermissionsMatrixTests(TestCase):
             "admin:index",
             "accounts:login",
             "accounts:logout",
+            "accounts:password_change",
             "accounts:home",
             "patients:list",
             "patients:create",
@@ -230,6 +235,7 @@ class PermissionsMatrixTests(TestCase):
     def test_accounts_urls_matrix(self):
         login_url = reverse("accounts:login")
         logout_url = reverse("accounts:logout")
+        password_url = reverse("accounts:password_change")
         home_url = reverse("accounts:home")
 
         # /login/ GET & POST
@@ -277,6 +283,51 @@ class PermissionsMatrixTests(TestCase):
                 self._login(profile)
                 response = self.client.post(logout_url)
                 self._assert_redirects_to(response, expected_prefix)
+
+        # /password/ GET & POST
+        for profile in ("anonymous", "dentist", "secretary", "tech_admin"):
+            with self.subTest(url=password_url, method="GET", profile=profile):
+                self._login(profile)
+                response = self.client.get(password_url)
+                if profile == "anonymous":
+                    self._assert_redirects_to(response, f"{login_url}?next={password_url}")
+                else:
+                    self.assertEqual(response.status_code, 200)
+
+        with self.subTest(url=password_url, method="POST", profile="anonymous"):
+            self._login("anonymous")
+            response = self.client.post(
+                password_url,
+                {
+                    "old_password": TEST_PASSWORD,
+                    "new_password1": "Temp-Strong-Pass-999!",
+                    "new_password2": "Temp-Strong-Pass-999!",
+                },
+            )
+            self._assert_redirects_to(response, f"{login_url}?next={password_url}")
+
+        for profile, user in (
+            ("dentist", self.dentist),
+            ("secretary", self.secretary),
+            ("tech_admin", self.tech_admin),
+        ):
+            with self.subTest(url=password_url, method="POST", profile=profile):
+                temp_password = "Temp-Strong-Pass-999!"
+                self._login(profile)
+                response = self.client.post(
+                    password_url,
+                    {
+                        "old_password": TEST_PASSWORD,
+                        "new_password1": temp_password,
+                        "new_password2": temp_password,
+                    },
+                )
+                self._assert_redirects_to(response, home_url)
+                user.refresh_from_db()
+                self.assertTrue(user.check_password(temp_password))
+                # Restaurer le mot de passe pour les autres tests de la classe
+                user.set_password(TEST_PASSWORD)
+                user.save(update_fields=["password"])
 
         # / GET
         home_expectations = {
@@ -607,6 +658,7 @@ class PermissionsMatrixTests(TestCase):
 
         pages_to_check = [
             reverse("accounts:login"),
+            reverse("accounts:password_change"),
             reverse("accounts:home"),
             reverse("appointments:list"),
             f"{reverse('appointments:list')}?view=week",
