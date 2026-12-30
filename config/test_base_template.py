@@ -24,6 +24,7 @@ class BaseTemplateTests(SimpleTestCase):
         self.assertIn("SmileDesk", html)
         self.assertNotIn("/appointments/", html)
         self.assertNotIn("/patients/", html)
+        self.assertNotIn("/password/", html)
 
     def test_authenticated_user_sees_menu_and_csrf(self):
         User = get_user_model()
@@ -33,6 +34,7 @@ class BaseTemplateTests(SimpleTestCase):
 
         self.assertIn("/appointments/", html)
         self.assertIn("/patients/", html)
+        self.assertIn("/password/", html)
         self.assertIn("testuser", html)
         self.assertIn('name="csrfmiddlewaretoken"', html)
 
@@ -44,6 +46,7 @@ class BaseTemplateTests(SimpleTestCase):
 
         self.assertNotIn("/appointments/", html)
         self.assertNotIn("/patients/", html)
+        self.assertIn("/password/", html)
         self.assertIn("/admin/", html)
         self.assertIn("adminuser", html)
         self.assertIn('name="csrfmiddlewaretoken"', html)
@@ -78,6 +81,14 @@ class BaseTemplateTests(SimpleTestCase):
                     html,
                     rf'class="nav-link active"\s+href="{expected_href}">{label}</a>',
                 )
+
+        request = self.factory.get("/password/")
+        request.user = user
+        html = render_to_string("base.html", request=request)
+        self.assertRegex(
+            html,
+            r'class="nav-link active"\s+href="/password/">\s*Mot de passe\s*</a>',
+        )
 
         request = self.factory.get("/patients-other/")
         request.user = user

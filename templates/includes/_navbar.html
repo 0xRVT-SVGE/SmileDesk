@@ -46,6 +46,14 @@
         </li>
     {% endif %}
 
+    <!-- Mot de passe -->
+    <li class="nav-item">
+        <a class="nav-link {% if request.path == '/password/' %}active{% endif %}"
+           href="{% url 'accounts:password_change' %}">
+            Mot de passe
+        </a>
+    </li>
+
     <!-- Déconnexion -->
     <li class="nav-item">
         <form method="post" action="/logout/" class="d-inline">

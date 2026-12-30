@@ -8,8 +8,13 @@ app_name = "accounts"
 urlpatterns = [
     path(
         "login/",
-        auth_views.LoginView.as_view(template_name="accounts/login.html"),
+        views.RateLimitedLoginView.as_view(),
         name="login",
+    ),
+    path(
+        "password/",
+        views.AccountPasswordChangeView.as_view(),
+        name="password_change",
     ),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
     path("", views.home, name="home"),

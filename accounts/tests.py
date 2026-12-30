@@ -5,6 +5,8 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
+from django.contrib.messages import get_messages
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import CommandError, call_command
 from django.http import HttpResponse
@@ -22,6 +24,12 @@ from payments.services import balance, cancel_payment, create_payment
 from .decorators import role_required
 from .management.commands import seed_demo
 from .models import User
+from .services import (
+    LOGIN_LOCKOUT_SECONDS,
+    MAX_LOGIN_ATTEMPTS,
+    is_login_blocked,
+)
+from .views import LOCKOUT_ERROR_MESSAGE
 
 TEST_PASSWORD = "test-password-123!"
 
@@ -86,6 +94,9 @@ class AuthenticationAndHomeTests(TestCase):
             username="plain_user",
             password=TEST_PASSWORD,
         )
+
+    def setUp(self):
+        cache.clear()
 
     def test_anonymous_redirected_to_login_from_home(self):
         response = self.client.get(reverse("accounts:home"))
@@ -165,6 +176,236 @@ class AuthenticationAndHomeTests(TestCase):
         self.client.force_login(self.dentist)
         response = self.client.get(reverse("accounts:logout"))
         self.assertEqual(response.status_code, 405)
+
+
+class LoginRateLimitTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="rate_user",
+            password=TEST_PASSWORD,
+            role=User.Role.DENTIST,
+        )
+        cls.other_user = User.objects.create_user(
+            username="other_rate_user",
+            password=TEST_PASSWORD,
+            role=User.Role.SECRETARY,
+        )
+
+    def setUp(self):
+        cache.clear()
+
+    def _post_login(self, username, password, ip="127.0.0.1"):
+        return self.client.post(
+            reverse("accounts:login"),
+            {"username": username, "password": password},
+            REMOTE_ADDR=ip,
+        )
+
+    def test_blocks_after_five_failures_even_with_valid_password(self):
+        for _ in range(MAX_LOGIN_ATTEMPTS):
+            response = self._post_login(self.user.username, "wrong-password")
+            self.assertEqual(response.status_code, 200)
+
+        self.assertTrue(is_login_blocked(self.user.username, "127.0.0.1"))
+
+        blocked = self._post_login(self.user.username, TEST_PASSWORD)
+        self.assertEqual(blocked.status_code, 429)
+        self.assertContains(blocked, LOCKOUT_ERROR_MESSAGE, status_code=429)
+        self.assertFalse(blocked.wsgi_request.user.is_authenticated)
+
+    def test_lockout_normalizes_username_and_uses_ip(self):
+        for _ in range(MAX_LOGIN_ATTEMPTS):
+            self._post_login("  Rate_User  ", "wrong-password", ip="10.0.0.1")
+
+        blocked = self._post_login("rate_user", TEST_PASSWORD, ip="10.0.0.1")
+        self.assertEqual(blocked.status_code, 429)
+
+        # Autre IP : non bloqué
+        other_ip = self._post_login(self.user.username, TEST_PASSWORD, ip="10.0.0.2")
+        self.assertRedirects(
+            other_ip,
+            reverse("accounts:home"),
+            fetch_redirect_response=False,
+        )
+
+        # Autre identifiant sur la même IP : non bloqué
+        self.client.logout()
+        other_user = self._post_login(
+            self.other_user.username, TEST_PASSWORD, ip="10.0.0.1"
+        )
+        self.assertRedirects(
+            other_user,
+            reverse("accounts:home"),
+            fetch_redirect_response=False,
+        )
+
+    def test_success_resets_failure_counter(self):
+        for _ in range(MAX_LOGIN_ATTEMPTS - 1):
+            response = self._post_login(self.user.username, "wrong-password")
+            self.assertEqual(response.status_code, 200)
+
+        ok = self._post_login(self.user.username, TEST_PASSWORD)
+        self.assertRedirects(
+            ok,
+            reverse("accounts:home"),
+            fetch_redirect_response=False,
+        )
+        self.client.logout()
+
+        # Le compteur étant remis à zéro, 4 nouveaux échecs ne bloquent pas
+        for _ in range(MAX_LOGIN_ATTEMPTS - 1):
+            response = self._post_login(self.user.username, "wrong-password")
+            self.assertEqual(response.status_code, 200)
+
+        ok_again = self._post_login(self.user.username, TEST_PASSWORD)
+        self.assertRedirects(
+            ok_again,
+            reverse("accounts:home"),
+            fetch_redirect_response=False,
+        )
+
+    def test_empty_username_does_not_block(self):
+        for _ in range(MAX_LOGIN_ATTEMPTS + 1):
+            response = self._post_login("   ", "wrong-password")
+            self.assertEqual(response.status_code, 200)
+
+    def test_lockout_ttl_is_fifteen_minutes(self):
+        self.assertEqual(LOGIN_LOCKOUT_SECONDS, 900)
+        with patch("accounts.services.cache.set", wraps=cache.set) as mock_set:
+            for _ in range(MAX_LOGIN_ATTEMPTS):
+                self._post_login(self.user.username, "wrong-password")
+
+        self.assertTrue(mock_set.called)
+        self.assertEqual(mock_set.call_args.kwargs.get("timeout"), 900)
+
+        # Expiration du cache : connexion de nouveau possible
+        cache.clear()
+        ok = self._post_login(self.user.username, TEST_PASSWORD)
+        self.assertRedirects(
+            ok,
+            reverse("accounts:home"),
+            fetch_redirect_response=False,
+        )
+
+
+class PasswordChangeTests(TestCase):
+    NEW_PASSWORD = "New-Strong-Password-456!"
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.dentist = User.objects.create_user(
+            username="pwd_dentist",
+            password=TEST_PASSWORD,
+            role=User.Role.DENTIST,
+        )
+        cls.secretary = User.objects.create_user(
+            username="pwd_secretary",
+            password=TEST_PASSWORD,
+            role=User.Role.SECRETARY,
+        )
+        cls.tech_admin = User.objects.create_superuser(
+            username="pwd_admin",
+            email="pwd_admin@example.test",
+            password=TEST_PASSWORD,
+        )
+        cls.plain_user = User.objects.create_user(
+            username="pwd_plain",
+            password=TEST_PASSWORD,
+        )
+
+    def setUp(self):
+        cache.clear()
+
+    def test_anonymous_redirected_to_login(self):
+        url = reverse("accounts:password_change")
+        response = self.client.get(url)
+        self.assertRedirects(response, f"{reverse('accounts:login')}?next={url}")
+
+    def test_all_authenticated_users_can_view_form(self):
+        url = reverse("accounts:password_change")
+        for user in (self.dentist, self.secretary, self.tech_admin, self.plain_user):
+            with self.subTest(username=user.username):
+                self.client.force_login(user)
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertTemplateUsed(response, "accounts/password_change.html")
+                self.assertContains(response, "csrfmiddlewaretoken")
+                self.assertContains(response, "Modifier le mot de passe")
+
+    def test_rejects_wrong_old_password(self):
+        self.client.force_login(self.dentist)
+        response = self.client.post(
+            reverse("accounts:password_change"),
+            {
+                "old_password": "wrong-old-password",
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": self.NEW_PASSWORD,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.dentist.refresh_from_db()
+        self.assertTrue(self.dentist.check_password(TEST_PASSWORD))
+
+    def test_rejects_mismatched_new_passwords(self):
+        self.client.force_login(self.dentist)
+        response = self.client.post(
+            reverse("accounts:password_change"),
+            {
+                "old_password": TEST_PASSWORD,
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": "Another-Password-789!",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.dentist.refresh_from_db()
+        self.assertTrue(self.dentist.check_password(TEST_PASSWORD))
+
+    def test_valid_change_redirects_home_with_message_and_keeps_session(self):
+        self.client.force_login(self.secretary)
+        response = self.client.post(
+            reverse("accounts:password_change"),
+            {
+                "old_password": TEST_PASSWORD,
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": self.NEW_PASSWORD,
+            },
+        )
+        self.assertRedirects(
+            response,
+            reverse("accounts:home"),
+            fetch_redirect_response=False,
+        )
+        msgs = [str(m) for m in get_messages(response.wsgi_request)]
+        self.assertIn("Votre mot de passe a été modifié.", msgs)
+        self.assertTrue(response.wsgi_request.user.is_authenticated)
+
+        self.secretary.refresh_from_db()
+        self.assertFalse(self.secretary.check_password(TEST_PASSWORD))
+        self.assertTrue(self.secretary.check_password(self.NEW_PASSWORD))
+
+        # Session toujours valide après changement
+        self.assertEqual(
+            self.client.get(reverse("accounts:password_change")).status_code, 200
+        )
+
+    def test_tech_admin_change_redirects_to_home(self):
+        self.client.force_login(self.tech_admin)
+        response = self.client.post(
+            reverse("accounts:password_change"),
+            {
+                "old_password": TEST_PASSWORD,
+                "new_password1": self.NEW_PASSWORD,
+                "new_password2": self.NEW_PASSWORD,
+            },
+        )
+        self.assertRedirects(
+            response,
+            reverse("accounts:home"),
+            fetch_redirect_response=False,
+        )
+        msgs = [str(m) for m in get_messages(response.wsgi_request)]
+        self.assertIn("Votre mot de passe a été modifié.", msgs)
 
 
 class RoleRequiredDecoratorTests(TestCase):

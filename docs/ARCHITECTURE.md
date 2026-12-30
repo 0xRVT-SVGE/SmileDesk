@@ -55,6 +55,7 @@ D = dentiste, S = secrétaire.
 |---|---|---|---|
 | `/login/` | GET, POST | public | username, password |
 | `/logout/` | POST | D, S, admin | |
+| `/password/` | GET, POST | connectés | old_password, new_password1, new_password2 |
 | `/` | GET | connectés | D, S : agenda ; compte technique : `/admin/` ; sinon 403 |
 | `/patients/` | GET | D, S | `q` |
 | `/patients/new/`, `/patients/<id>/edit/` | GET, POST | D, S | fiche ; allergies et antécédents : D seul |
@@ -78,4 +79,4 @@ les masquer en HTML ne suffit pas.
 - En développement et en démonstration locale : `DEBUG=True` (fichiers statiques servis par `runserver`).
 - `audit.services.log(user, action, obj)` enregistre les actions métier (patient créé/modifié/archivé, acte créé/annulé, paiement créé/annulé, RDV créé/modifié/statut changé) dans la même transaction, sans donnée médicale, note ni motif.
 - Sauvegarde `pg_dump -Fc`, restauration testée avec `pg_restore` dans une base vide.
-- Limite connue : pas de blocage après plusieurs mots de passe faux.
+- Blocage de connexion : après 5 échecs pour le même couple identifiant + IP, refus HTTP 429 pendant 15 minutes via le cache Django (remise à zéro après réussite).
