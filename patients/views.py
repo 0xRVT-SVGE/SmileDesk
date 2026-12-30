@@ -6,6 +6,7 @@ from accounts.decorators import role_required
 from accounts.models import User
 from care.forms import CANCEL_ACT_REASON_CHOICES
 from care.services import get_patient_acts
+from payments.forms import CANCEL_PAYMENT_REASON_CHOICES
 from payments.services import balance, get_patient_payments
 
 from .models import Patient
@@ -55,6 +56,9 @@ def patient_detail(request, pk):
             "patient_balance": patient_balance,
             "patient_balance_abs": abs(patient_balance),
             "can_cancel_payments": can_cancel_payments,
+            "cancel_payment_reason_choices": (
+                CANCEL_PAYMENT_REASON_CHOICES if can_cancel_payments else ()
+            ),
         },
     )
 

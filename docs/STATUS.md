@@ -1,4 +1,4 @@
-# Statut (mis à jour le 29/12/2026)
+# Statut (mis à jour le 30/12/2026)
 
 ## Fait
 - Recherches, MoSCoW, choix de la stack
@@ -24,9 +24,10 @@
 - J6 (Mourad, revue des droits et sécurité) : matrice exhaustive `accounts/test_permissions_matrix.py` (17 routes × 4 profils + `staff_no_role`, inventaire via `get_resolver()`, absence d'effet de bord/AuditLog sur POST refusé, absence de note clinique en HTML/contexte/SQL pour la secrétaire, verrouillage serveur `allergies`/`medical_history`, vérification `/admin/` sans exposition métier), `accounts/middleware.py` (`AdminAccessMiddleware` : 403 sur `/admin/` pour utilisateurs connectés non `is_staff`, `/admin/` anonyme géré par Django Admin), `CancelActForm.reason` en liste de choix administratifs prédéfinis (`CANCEL_ACT_REASON_CHOICES`, `<select>` dans `care/_patient_acts.html`), tests `care` et `audit` ajustés (176 tests OK sur le run initial puis 82/82 tests ciblés OK après corrections, aucun modèle ni migration)
 
 - J6 (Binôme, `docs/readme`) : rédaction de `README.md` à partir du dépôt (prérequis, installation Windows, variables `.env` sans secrets, `createsuperuser`, `seed_demo`, tests, sauvegarde/restauration, limites connues) et test réel de `scripts/backup.ps1` / `scripts/restore.ps1` sur une base PostgreSQL vide réussi sous Windows (note ajoutée sur `powershell -ExecutionPolicy Bypass -File` et la création préalable de la base cible vide ; aucune migration)
+- J7 (Mourad, `fix/durcissement`) : `isdecimal()` au lieu de `isdigit()` pour le filtre `dentist` dans `appointments/views.py`, retrait des caractères `\x00` dans `search_patients()`, `CancelPaymentForm.reason` en liste de choix administratifs prédéfinis (`CANCEL_PAYMENT_REASON_CHOICES`, `<select>` dans `payments/_patient_payments.html`) alignée sur `CancelActForm`, tests `audit`/`accounts`/`payments` adaptés et 3 tests ajoutés (179 tests OK, aucun modèle ni migration)
 
 ## En cours
-- Restent à faire : restauration testée, reçu non fiscal et RDV depuis la fiche (binôme)
+- Restent à faire : reçu non fiscal et RDV depuis la fiche (binôme)
 
 ## Bugs
 - Corrigés sur `fix/agenda` :
@@ -36,11 +37,11 @@
   - `seed_demo` relancée un autre jour → duplication des actes et soldes faussés (`date` retirée du filtre de doublon)
   - `get_dentists()` incluait les comptes désactivés (`is_active=False`, désormais exclus sauf le dentiste actuel du RDV modifié)
 
-## Qui fait quoi (répartition v4 du 29/12)
+## Qui fait quoi (répartition du 30/12)
 | Module | Mourad | Binôme |
 |---|---|---|
-| Déjà fusionné | Setup, patients, comptes, actes, paiements, sauvegarde, modèle RDV (`feature/appointments`), `seed_demo` (`feature/seed-demo`), modification et statuts RDV (`feature/appointments-edit`, PR #18) | Template de base, RDV liste et création (`feature/appointments-pages`, PR #15) |
-| Reste à faire | `fix/agenda`, vue semaine (`feature/agenda-week`), revue des droits | Restauration testée, README (`docs/readme`), reçu non fiscal, RDV depuis la fiche |
+| Déjà fusionné | Setup, patients, comptes, actes, paiements, sauvegarde, modèle RDV (`feature/appointments`, PR #14), `seed_demo` (`feature/seed-demo`, PR #17), modification et statuts RDV (`feature/appointments-edit`, PR #18), `fix/agenda` (PR #20), vue semaine (`feature/agenda-week`, PR #21), audit (`feature/audit`, PR #22), revue des droits (`test/droits`, PR #23) | Template de base, RDV liste et création (`feature/appointments-pages`, PR #15), restauration testée et README (`docs/readme`, PR #19) |
+| Reste à faire | `fix/durcissement` (prêt à fusionner) | Reçu non fiscal, RDV depuis la fiche |
 | 01/01 | Ensemble : recette, marge | Ensemble : recette, marge |
 
 ## Catalogue
@@ -62,8 +63,8 @@ Le catalogue des actes est géré dans `/admin/` (déjà fait).
 - [x] Mourad : vue semaine (`feature/agenda-week`)
 - [x] Mourad : audit
 - [x] Mourad : revue des droits et tests de sécurité
+- [x] Mourad : durcissement (`fix/durcissement`)
 - [x] Binôme : liste et création (`feature/appointments-pages`, fusionné PR #15)
-- [x] Binôme : modification et statuts (`feature/appointments-edit`)
 - [x] Binôme : restauration testée (`scripts/backup.ps1` / `scripts/restore.ps1` sur base vide sous Windows)
 - [x] Binôme : rédaction de `README.md` (`docs/readme`)
 - [ ] Binôme : reçu non fiscal

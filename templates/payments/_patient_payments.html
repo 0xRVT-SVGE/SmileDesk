@@ -102,11 +102,15 @@
                                                 <label for="cancelPaymentReason-{{ payment.id }}" class="form-label">
                                                     Motif d'annulation <span class="text-danger">*</span>
                                                 </label>
-                                                <textarea id="cancelPaymentReason-{{ payment.id }}"
-                                                          name="reason"
-                                                          class="form-control"
-                                                          rows="3"
-                                                          required></textarea>
+                                                <select id="cancelPaymentReason-{{ payment.id }}"
+                                                        name="reason"
+                                                        class="form-select"
+                                                        required>
+                                                    <option value="">— Choisir un motif —</option>
+                                                    {% for value, label in cancel_payment_reason_choices %}
+                                                        <option value="{{ value }}">{{ label }}</option>
+                                                    {% endfor %}
+                                                </select>
                                             </div>
                                         </div>
                                         <div class="modal-footer">

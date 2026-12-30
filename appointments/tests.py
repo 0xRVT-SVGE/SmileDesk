@@ -303,6 +303,17 @@ class AppointmentViewsTests(TestCase):
         self.assertContains(invalid_dentist, today_a.reason)
         self.assertContains(invalid_dentist, today_b.reason)
 
+    def test_non_decimal_dentist_param_does_not_500(self):
+        today_a = self._make_appt(dentist=self.dentist_a, hour=9, reason="RDV A")
+        today_b = self._make_appt(dentist=self.dentist_b, hour=10, reason="RDV B")
+        self.client.force_login(self.secretary)
+
+        response = self.client.get(self.list_url, {"dentist": "²"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context["selected_dentist_id"])
+        self.assertContains(response, today_a.reason)
+        self.assertContains(response, today_b.reason)
+
     def test_invalid_date_param_falls_back_to_today_without_500(self):
         today_appt = self._make_appt(reason="RDV du jour")
         self.client.force_login(self.secretary)

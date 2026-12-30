@@ -46,7 +46,7 @@ def appointment_list(request):
     dentists = get_dentists()
     raw_dentist = request.GET.get("dentist", "").strip()
     selected_dentist = None
-    if raw_dentist.isdigit():
+    if raw_dentist.isdecimal():
         selected_dentist = dentists.filter(pk=int(raw_dentist)).first()
 
     today = timezone.localdate()

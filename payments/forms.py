@@ -29,17 +29,28 @@ class PaymentForm(forms.ModelForm):
         }
 
 
-class CancelPaymentForm(forms.Form):
-    """Formulaire d'annulation d'un paiement avec motif obligatoire."""
+CANCEL_PAYMENT_REASON_CHOICES = [
+    ("Erreur de saisie", "Erreur de saisie"),
+    ("Erreur de montant", "Erreur de montant"),
+    ("Erreur de mode de paiement", "Erreur de mode de paiement"),
+    ("Doublon", "Doublon"),
+    ("Remboursement", "Remboursement"),
+    ("Autre motif administratif", "Autre motif administratif"),
+]
 
-    reason = forms.CharField(
+
+class CancelPaymentForm(forms.Form):
+    """Formulaire d'annulation d'un paiement avec motif administratif prédéfini."""
+
+    reason = forms.ChoiceField(
         label="Motif d'annulation",
         required=True,
-        strip=True,
-        widget=forms.Textarea(
-            attrs={"class": "form-control", "rows": 3, "required": "required"}
+        choices=[("", "— Choisir un motif —"), *CANCEL_PAYMENT_REASON_CHOICES],
+        widget=forms.Select(
+            attrs={"class": "form-select", "required": "required"}
         ),
         error_messages={
             "required": "Le motif d'annulation est obligatoire.",
+            "invalid_choice": "Veuillez choisir un motif d'annulation valide.",
         },
     )
