@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_http_methods, require_POST
+from django.utils import timezone
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from accounts.decorators import role_required
 from accounts.models import User
@@ -9,7 +12,45 @@ from patients.models import Patient
 
 from .forms import CancelPaymentForm, PaymentForm
 from .models import Payment
-from .services import cancel_payment, create_payment
+from .services import (
+    ZERO_AMOUNT,
+    cancel_payment,
+    create_payment,
+    get_daily_summary,
+    get_patients_with_balance_due,
+    parse_summary_date,
+)
+
+
+@role_required(User.Role.DENTIST, User.Role.SECRETARY)
+@require_GET
+def payment_summary(request):
+    selected_date, is_invalid_date = parse_summary_date(request.GET.get("date"))
+    if is_invalid_date:
+        messages.warning(
+            request,
+            "Date invalide. Affichage de la journée d'aujourd'hui.",
+        )
+
+    daily_summary = get_daily_summary(selected_date)
+    debtors = get_patients_with_balance_due()
+    total_due = sum((row["balance_due"] for row in debtors), ZERO_AMOUNT).quantize(
+        ZERO_AMOUNT
+    )
+
+    return render(
+        request,
+        "payments/summary.html",
+        {
+            "selected_date": selected_date,
+            "today": timezone.localdate(),
+            "prev_date": selected_date - timedelta(days=1),
+            "next_date": selected_date + timedelta(days=1),
+            "daily_summary": daily_summary,
+            "debtors": debtors,
+            "total_due": total_due,
+        },
+    )
 
 
 @role_required(User.Role.DENTIST, User.Role.SECRETARY)

@@ -158,6 +158,7 @@ class PermissionsMatrixTests(TestCase):
             "care:create",
             "care:cancel",
             "payments:create",
+            "payments:summary",
             "payments:cancel",
         }
 
@@ -359,6 +360,7 @@ class PermissionsMatrixTests(TestCase):
             (reverse("care:create", args=[self.patient.pk]), 200, 403, 403),
             (reverse("care:cancel", args=[self.act.pk]), 405, 403, 403),
             (reverse("payments:create", args=[self.patient.pk]), 200, 200, 403),
+            (reverse("payments:summary"), 200, 200, 403),
             (reverse("payments:cancel", args=[self.payment.pk]), 405, 403, 403),
         ]
 
@@ -670,6 +672,7 @@ class PermissionsMatrixTests(TestCase):
             reverse("patients:detail", args=[self.patient.pk]),
             reverse("patients:edit", args=[self.patient.pk]),
             reverse("payments:create", args=[self.patient.pk]),
+            reverse("payments:summary"),
             # Pages refusées (403)
             reverse("care:create", args=[self.patient.pk]),
             reverse("care:cancel", args=[self.act.pk]),
