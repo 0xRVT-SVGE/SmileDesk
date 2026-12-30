@@ -551,7 +551,7 @@ class PermissionsMatrixTests(TestCase):
 
         cancel_pay_resp = self.client.post(
             reverse("payments:cancel", args=[self.payment.pk]),
-            {"reason": "Erreur de caisse"},
+            {"reason": "Erreur de saisie"},
         )
         self._assert_redirects_to(
             cancel_pay_resp, reverse("patients:detail", args=[self.patient.pk])

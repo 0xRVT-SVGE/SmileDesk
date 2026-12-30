@@ -299,6 +299,19 @@ class PatientListViewTests(PatientViewsBaseTestCase):
         self.assertNotContains(no_match, "0550123456")
         self.assertNotContains(no_match, "0661987654")
 
+    def test_search_strips_null_bytes_without_500(self):
+        self.client.force_login(self.secretary)
+
+        only_nul = self.client.get(reverse("patients:list"), {"q": "\x00"})
+        self.assertEqual(only_nul.status_code, 200)
+        self.assertContains(only_nul, "Benali")
+        self.assertContains(only_nul, "Mansouri")
+
+        embedded_nul = self.client.get(reverse("patients:list"), {"q": "Be\x00nali"})
+        self.assertEqual(embedded_nul.status_code, 200)
+        self.assertContains(embedded_nul, "Benali")
+        self.assertNotContains(embedded_nul, "Mansouri")
+
     def test_list_does_not_expose_medical_fields(self):
         self.client.force_login(self.dentist)
         response = self.client.get(reverse("patients:list"))

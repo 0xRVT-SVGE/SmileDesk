@@ -235,7 +235,7 @@ class AuditIntegrationTests(TestCase):
             first_name="Lina",
             phone="0550334455",
         )
-        secret_reason = "MotifAnnulationPaiementConfidentiel77"
+        chosen_reason = "Erreur de saisie"
 
         self.client.force_login(self.secretary)
         response = self.client.post(
@@ -253,7 +253,7 @@ class AuditIntegrationTests(TestCase):
         # La secrétaire ne peut pas annuler : aucun log créé
         resp_forbidden = self.client.post(
             reverse("payments:cancel", args=[payment.pk]),
-            {"reason": secret_reason},
+            {"reason": chosen_reason},
         )
         self.assertEqual(resp_forbidden.status_code, 403)
         self.assertEqual(
@@ -264,19 +264,19 @@ class AuditIntegrationTests(TestCase):
         self.client.force_login(self.dentist)
         response = self.client.post(
             reverse("payments:cancel", args=[payment.pk]),
-            {"reason": secret_reason},
+            {"reason": chosen_reason},
         )
         self.assertEqual(response.status_code, 302)
         cancelled_log = AuditLog.objects.get(action=AuditLog.Action.PAYMENT_CANCELLED)
         self.assertEqual(cancelled_log.user, self.dentist)
         self.assertEqual(cancelled_log.object_type, AuditLog.ObjectType.PAYMENT)
         self.assertEqual(cancelled_log.object_id, payment.pk)
-        _assert_no_sensitive_data(self, cancelled_log, [secret_reason])
+        _assert_no_sensitive_data(self, cancelled_log, [chosen_reason])
 
         # Double annulation : aucune entrée supplémentaire
         self.client.post(
             reverse("payments:cancel", args=[payment.pk]),
-            {"reason": "Seconde tentative"},
+            {"reason": "Doublon"},
         )
         self.assertEqual(
             AuditLog.objects.filter(action=AuditLog.Action.PAYMENT_CANCELLED).count(),

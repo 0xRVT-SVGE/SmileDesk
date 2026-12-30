@@ -18,3 +18,4 @@
 - 2026-12-29 : `feature/appointments-edit` (PR #18) réalisé par Mourad ; nouvelle répartition : Mourad = `fix/agenda`, vue semaine, audit, revue des droits ; binôme = restauration testée, README, reçu non fiscal, RDV depuis la fiche patient
 - 2026-12-29 : fonctionnalités retenues ajoutées au périmètre : journal d'audit, reçu non fiscal, création de RDV depuis la fiche patient
 - 2026-12-29 : revue des droits : `/admin/` renvoie 403 via `AdminAccessMiddleware` pour les utilisateurs connectés non `is_staff` (l'accès anonyme reste géré par Django Admin) ; le motif d'annulation d'un acte (`CancelActForm.reason`) est une liste de choix administratifs prédéfinis pour éviter toute saisie médicale visible par la secrétaire
+- 2026-12-30 : alignement de `CancelPaymentForm.reason` sur `CancelActForm` (liste de choix administratifs prédéfinis `CANCEL_PAYMENT_REASON_CHOICES` au lieu de texte libre) pour éviter toute saisie sensible visible par la secrétaire

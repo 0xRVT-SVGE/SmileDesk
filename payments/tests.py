@@ -13,6 +13,7 @@ from accounts.models import User
 from care.models import ActType, PerformedAct
 from patients.models import Patient
 
+from .forms import CANCEL_PAYMENT_REASON_CHOICES
 from .models import Payment
 from .services import balance, cancel_payment, create_payment
 
@@ -404,10 +405,18 @@ class PaymentViewsTests(TestCase):
 
         self.assertEqual(self.client.get(cancel_url).status_code, 405)
 
-        empty_reason = self.client.post(cancel_url, {"reason": "   "}, follow=True)
-        self.assertContains(empty_reason, "Le motif d&#x27;annulation est obligatoire.")
-        payment.refresh_from_db()
-        self.assertFalse(payment.is_cancelled)
+        for bad_reason, expected_msg in (
+            ("", "Le motif d&#x27;annulation est obligatoire."),
+            ("   ", "Veuillez choisir un motif d&#x27;annulation valide."),
+            ("Note libre interdite", "Veuillez choisir un motif d&#x27;annulation valide."),
+        ):
+            with self.subTest(reason=repr(bad_reason)):
+                bad_response = self.client.post(
+                    cancel_url, {"reason": bad_reason}, follow=True
+                )
+                self.assertContains(bad_response, expected_msg)
+                payment.refresh_from_db()
+                self.assertFalse(payment.is_cancelled)
 
         ok_response = self.client.post(
             cancel_url,
@@ -423,13 +432,34 @@ class PaymentViewsTests(TestCase):
 
         double_cancel = self.client.post(
             cancel_url,
-            {"reason": "Autre motif"},
+            {"reason": "Doublon"},
             follow=True,
         )
         self.assertContains(double_cancel, "déjà annulé")
         payment.refresh_from_db()
         self.assertEqual(payment.cancelled_at, cancelled_at)
         self.assertEqual(payment.cancel_reason, "Remboursement")
+
+    def test_cancel_payment_modal_uses_select_with_predefined_choices(self):
+        payment = create_payment(
+            patient=self.patient,
+            received_by=self.secretary,
+            amount=Decimal("2000.00"),
+            method=Payment.Method.CASH,
+        )
+        detail_url = reverse("patients:detail", args=[self.patient.pk])
+
+        self.client.force_login(self.dentist)
+        dent_resp = self.client.get(detail_url)
+        self.assertContains(dent_resp, f'<select id="cancelPaymentReason-{payment.pk}"')
+        self.assertNotContains(dent_resp, f'<textarea id="cancelPaymentReason-{payment.pk}"')
+        for value, label in CANCEL_PAYMENT_REASON_CHOICES:
+            self.assertContains(dent_resp, f'<option value="{value}">{label}</option>')
+
+        self.client.force_login(self.secretary)
+        sec_resp = self.client.get(detail_url)
+        self.assertEqual(sec_resp.context["cancel_payment_reason_choices"], ())
+        self.assertNotContains(sec_resp, f'cancelPaymentReason-{payment.pk}')
 
     def test_cancel_archived_patient_payment_404(self):
         payment = Payment.objects.create(
