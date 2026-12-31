@@ -1,7 +1,17 @@
+import re
+
 from django import forms
 from django.utils import timezone
 
 from .models import Patient
+
+_PHONE_STRIP_RE = re.compile(r"[ .-]+")
+_DZ_MOBILE_PHONE_RE = re.compile(r"(?:0|\+213)[567][0-9]{8}")
+PHONE_ERROR_MESSAGE = (
+    "Numéro de téléphone invalide. "
+    "Utilisez un mobile algérien au format 05/06/07XXXXXXXX ou +2135/6/7XXXXXXXX "
+    "(espaces, points et tirets autorisés)."
+)
 
 
 class PatientForm(forms.ModelForm):
@@ -29,6 +39,15 @@ class PatientForm(forms.ModelForm):
                 format="%Y-%m-%d",
             ),
         }
+
+    def clean_phone(self):
+        phone = self.cleaned_data.get("phone")
+        if not phone:
+            return phone
+        cleaned = _PHONE_STRIP_RE.sub("", phone)
+        if not _DZ_MOBILE_PHONE_RE.fullmatch(cleaned):
+            raise forms.ValidationError(PHONE_ERROR_MESSAGE)
+        return phone
 
     def clean_birth_date(self):
         birth_date = self.cleaned_data.get("birth_date")
