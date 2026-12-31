@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Reçu n° {{ payment.id }} — SmileDesk{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 d-print-none">
+    <a href="{% url 'patients:detail' patient.pk %}" class="btn btn-outline-secondary btn-sm">
+        &larr; Retour à la fiche patient
+    </a>
+    <button type="button" class="btn btn-primary btn-sm" data-print-receipt>
+        Imprimer
+    </button>
+</div>
+
+<article class="card shadow-sm mx-auto" style="max-width: 720px;">
+    <div class="card-body p-4 p-md-5">
+        <header class="d-flex flex-wrap justify-content-between align-items-start gap-3 border-bottom pb-3 mb-4">
+            <div>
+                <h1 class="h3 mb-1">SmileDesk</h1>
+                <p class="text-muted mb-0">Reçu de paiement</p>
+            </div>
+            <div class="text-md-end">
+                <div class="fw-semibold fs-5">N° {{ payment.id }}</div>
+                <span class="badge text-bg-light border">Reçu non fiscal</span>
+            </div>
+        </header>
+
+        {% if payment.is_cancelled %}
+            <div class="alert alert-danger border-2 border-danger text-center mb-4" role="alert">
+                <div class="display-6 fw-bold text-uppercase mb-1">ANNULÉ</div>
+                <div class="small">
+                    Paiement annulé{% if payment.cancelled_at %} le {{ payment.cancelled_at|date:"d/m/Y H:i" }}{% endif %}{% if payment.cancelled_by %} par {{ payment.cancelled_by.get_full_name|default:payment.cancelled_by.username }}{% endif %}.
+                </div>
+                {% if payment.cancel_reason %}
+                    <div class="small mt-1">Motif : {{ payment.cancel_reason }}</div>
+                {% endif %}
+            </div>
+        {% endif %}
+
+        <dl class="row mb-4">
+            <dt class="col-sm-5 text-muted">Numéro du reçu</dt>
+            <dd class="col-sm-7 fw-semibold">{{ payment.id }}</dd>
+
+            <dt class="col-sm-5 text-muted">Date</dt>
+            <dd class="col-sm-7">{{ payment.paid_at|date:"d/m/Y H:i" }}</dd>
+
+            <dt class="col-sm-5 text-muted">Patient</dt>
+            <dd class="col-sm-7 fw-semibold">{{ patient }}</dd>
+
+            <dt class="col-sm-5 text-muted">Montant</dt>
+            <dd class="col-sm-7 fs-5 fw-bold {% if payment.is_cancelled %}text-decoration-line-through text-muted{% endif %}">
+                {{ payment.amount }} DA
+            </dd>
+
+            <dt class="col-sm-5 text-muted">Mode de paiement</dt>
+            <dd class="col-sm-7">{{ payment.get_method_display }}</dd>
+
+            <dt class="col-sm-5 text-muted">Encaissé par</dt>
+            <dd class="col-sm-7">{{ payment.received_by.get_full_name|default:payment.received_by.username }}</dd>
+
+            <dt class="col-sm-5 text-muted border-top pt-3 mt-2">Reste dû actuel</dt>
+            <dd class="col-sm-7 border-top pt-3 mt-2 fw-semibold">
+                {% if patient_balance > 0 %}
+                    <span class="text-danger">{{ patient_balance }} DA</span>
+                {% elif patient_balance < 0 %}
+                    <span>0,00 DA (avance : {{ patient_balance_abs }} DA)</span>
+                {% else %}
+                    <span class="text-success">0,00 DA (soldé)</span>
+                {% endif %}
+            </dd>
+        </dl>
+
+        <footer class="border-top pt-3 text-muted small">
+            Reçu non fiscal — document administratif sans information médicale.
+        </footer>
+    </div>
+</article>
+{% endblock %}
+
+{% block extra_js %}
+    <script src="{% static 'js/print-receipt.js' %}"></script>
+{% endblock %}
