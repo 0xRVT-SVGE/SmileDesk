@@ -42,6 +42,14 @@ Couches : `models.py` (données), `forms.py` (validation), `services.py` (règle
 - `end > start`. Pas de chevauchement pour un même dentiste (hors annulés) :
   contrôle explicite dans le formulaire (message clair) et `ExclusionConstraint` PostgreSQL
   (extension `btree_gist`, app `django.contrib.postgres`) contre les saisies simultanées.
+- Pas de rendez-vous dans le passé : `AppointmentForm.clean_start()` refuse un début
+  antérieur à maintenant moins 15 min (tolérance pour un patient sans RDV) à la création,
+  et à la modification seulement si le début change (comparaison à la minute), afin de
+  pouvoir corriger le motif d'un ancien RDV. L'attribut HTML `min` est posé sur le champ
+  `datetime-local` à la création uniquement et recalculé à chaque affichage. La règle
+  n'est pas dans `Appointment.clean()` car `seed_demo` crée des RDV passés. En GET sur
+  `/appointments/new/`, `?date=` est ignoré si le jour est passé ; pour aujourd'hui, si
+  09:00 est passé, le prochain quart d'heure est proposé (rien s'il tombe le lendemain).
 - Dent (FDI), facultative : 11-18, 21-28, 31-38, 41-48, 51-55, 61-65, 71-75, 81-85.
 - `price` est copié du catalogue à la saisie, puis ne change plus avec lui.
 - Dates de naissance, de consentement et d'acte : jamais dans le futur.

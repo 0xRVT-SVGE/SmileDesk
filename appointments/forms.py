@@ -1,7 +1,8 @@
-from datetime import timedelta
+from datetime import timedelta, timezone as dt_timezone
 
 from django import forms
 from django.db.models import Q
+from django.utils import timezone
 
 from patients.models import Patient
 
@@ -10,8 +11,14 @@ from .services import (
     MAX_AGENDA_YEAR,
     MIN_AGENDA_YEAR,
     OVERLAP_ERROR_MESSAGE,
+    PAST_APPOINTMENT_ERROR_MESSAGE,
+    PAST_APPOINTMENT_GRACE_MINUTES,
     get_dentists,
 )
+
+
+def _truncate_to_minute(value):
+    return value.astimezone(dt_timezone.utc).replace(second=0, microsecond=0)
 
 
 class AppointmentForm(forms.ModelForm):
@@ -40,6 +47,7 @@ class AppointmentForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self._original_start = self.instance.start if self.instance.pk else None
         if self.instance.pk and self.instance.patient_id:
             self.fields["patient"].queryset = Patient.objects.filter(
                 Q(is_archived=False) | Q(pk=self.instance.patient_id)
@@ -61,6 +69,13 @@ class AppointmentForm(forms.ModelForm):
             "%Y-%m-%d %H:%M",
             "%Y-%m-%d %H:%M:%S",
         ]
+        if not self.instance.pk:
+            min_start = timezone.localtime(
+                timezone.now() - timedelta(minutes=PAST_APPOINTMENT_GRACE_MINUTES)
+            )
+            self.fields["start"].widget.attrs["min"] = min_start.strftime(
+                "%Y-%m-%dT%H:%M"
+            )
         if self.instance.pk and self.instance.start and self.instance.end:
             duration_minutes = int(
                 (self.instance.end - self.instance.start).total_seconds() // 60
@@ -70,10 +85,24 @@ class AppointmentForm(forms.ModelForm):
 
     def clean_start(self):
         start = self.cleaned_data.get("start")
-        if start is not None and not (MIN_AGENDA_YEAR <= start.year <= MAX_AGENDA_YEAR):
+        if start is None:
+            return start
+
+        if not (MIN_AGENDA_YEAR <= start.year <= MAX_AGENDA_YEAR):
             raise forms.ValidationError(
                 f"La date du rendez-vous doit être comprise entre {MIN_AGENDA_YEAR} et {MAX_AGENDA_YEAR}."
             )
+
+        start_changed = self._original_start is None or (
+            _truncate_to_minute(start) != _truncate_to_minute(self._original_start)
+        )
+        if start_changed:
+            min_start = timezone.now() - timedelta(
+                minutes=PAST_APPOINTMENT_GRACE_MINUTES
+            )
+            if start < min_start:
+                raise forms.ValidationError(PAST_APPOINTMENT_ERROR_MESSAGE)
+
         return start
 
     def clean(self):
