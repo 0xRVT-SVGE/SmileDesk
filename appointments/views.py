@@ -13,6 +13,7 @@ from accounts.models import User
 from .forms import AppointmentForm, AppointmentStatusForm
 from .models import Appointment
 from .services import (
+    build_whatsapp_reminder_url,
     create_appointment,
     get_appointment_initial,
     get_day_appointments,
@@ -60,9 +61,15 @@ def appointment_list(request):
         "status_choices": Appointment.Status.choices,
     }
 
+    now = timezone.now()
     if view == "week":
         week_start, week_end = get_week_bounds(selected_date)
         week_days = get_week_appointments(week_start, selected_dentist)
+        for day in week_days:
+            for appointment in day["appointments"]:
+                appointment.whatsapp_url = build_whatsapp_reminder_url(
+                    appointment, now=now
+                )
         context.update(
             {
                 "week_start": week_start,
@@ -74,9 +81,14 @@ def appointment_list(request):
             }
         )
     else:
+        appointments = list(get_day_appointments(selected_date, selected_dentist))
+        for appointment in appointments:
+            appointment.whatsapp_url = build_whatsapp_reminder_url(
+                appointment, now=now
+            )
         context.update(
             {
-                "appointments": get_day_appointments(selected_date, selected_dentist),
+                "appointments": appointments,
                 "prev_date": selected_date - timedelta(days=1),
                 "next_date": selected_date + timedelta(days=1),
             }
