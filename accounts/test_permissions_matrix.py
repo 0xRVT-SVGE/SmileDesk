@@ -72,6 +72,7 @@ class PermissionsMatrixTests(TestCase):
         )
 
         cls.today = timezone.localdate()
+        cls.appt_date = cls.today + timedelta(days=1)
         cls.patient = Patient.objects.create(
             last_name="Khelifi",
             first_name="Amine",
@@ -103,7 +104,7 @@ class PermissionsMatrixTests(TestCase):
         )
         tz = timezone.get_current_timezone()
         start_existing = timezone.make_aware(
-            datetime.combine(cls.today, time(9, 0)), tz
+            datetime.combine(cls.appt_date, time(9, 0)), tz
         )
         cls.appointment = Appointment.objects.create(
             patient=cls.patient,
@@ -114,8 +115,8 @@ class PermissionsMatrixTests(TestCase):
             status=Appointment.Status.SCHEDULED,
             created_by=cls.secretary,
         )
-        cls.free_start_str = f"{cls.today.isoformat()}T14:00"
-        cls.edit_start_str = f"{cls.today.isoformat()}T15:00"
+        cls.free_start_str = f"{cls.appt_date.isoformat()}T14:00"
+        cls.edit_start_str = f"{cls.appt_date.isoformat()}T15:00"
 
     def setUp(self):
         cache.clear()

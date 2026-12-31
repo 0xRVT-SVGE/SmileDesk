@@ -23,6 +23,8 @@ MIN_AGENDA_YEAR = 2000
 MAX_AGENDA_YEAR = 2100
 MAX_BIGINT_ID = 9_223_372_036_854_775_807
 DEFAULT_APPOINTMENT_START_TIME = time(9, 0)
+PAST_APPOINTMENT_GRACE_MINUTES = 15
+PAST_APPOINTMENT_ERROR_MESSAGE = "Impossible de fixer un rendez-vous dans le passé."
 _WHATSAPP_STRIP_RE = re.compile(r"[ .-]+")
 _DZ_LOCAL_MOBILE_RE = re.compile(r"0([567][0-9]{8})")
 _DZ_INTL_MOBILE_RE = re.compile(r"\+213([567][0-9]{8})")
@@ -216,10 +218,28 @@ def get_appointment_initial(
         if parsed_date is not None and (
             MIN_AGENDA_YEAR <= parsed_date.year <= MAX_AGENDA_YEAR
         ):
-            initial["start"] = timezone.make_aware(
-                datetime.combine(parsed_date, DEFAULT_APPOINTMENT_START_TIME),
-                timezone.get_current_timezone(),
-            )
+            tz = timezone.get_current_timezone()
+            now_local = timezone.localtime(timezone.now(), tz)
+            today = now_local.date()
+            if parsed_date > today:
+                initial["start"] = timezone.make_aware(
+                    datetime.combine(parsed_date, DEFAULT_APPOINTMENT_START_TIME),
+                    tz,
+                )
+            elif parsed_date == today:
+                default_start = timezone.make_aware(
+                    datetime.combine(today, DEFAULT_APPOINTMENT_START_TIME),
+                    tz,
+                )
+                if now_local <= default_start:
+                    initial["start"] = default_start
+                else:
+                    minutes_to_next_quarter = 15 - (now_local.minute % 15)
+                    next_quarter = now_local.replace(
+                        second=0, microsecond=0
+                    ) + timedelta(minutes=minutes_to_next_quarter)
+                    if next_quarter.date() == today:
+                        initial["start"] = next_quarter
 
     return initial
 

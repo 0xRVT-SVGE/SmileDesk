@@ -14,11 +14,14 @@ from django.utils import timezone
 from accounts.models import User
 from patients.models import Patient
 
+from .forms import AppointmentForm
 from .models import Appointment
 from .services import (
     OVERLAP_ERROR_MESSAGE,
+    PAST_APPOINTMENT_ERROR_MESSAGE,
     REACTIVATION_OVERLAP_ERROR_MESSAGE,
     build_whatsapp_reminder_url,
+    get_appointment_initial,
     get_dentists,
     get_upcoming_patient_appointments,
     get_week_bounds,
@@ -372,7 +375,8 @@ class AppointmentViewsTests(TestCase):
         self.assertEqual(appt.status, Appointment.Status.SCHEDULED)
 
     def test_create_rejects_archived_patient_and_invalid_duration(self):
-        start_str = f"{self.today.isoformat()}T14:00"
+        target_date = self.today + timedelta(days=1)
+        start_str = f"{target_date.isoformat()}T14:00"
         self.client.force_login(self.dentist_a)
 
         archived_response = self.client.post(
@@ -404,7 +408,14 @@ class AppointmentViewsTests(TestCase):
                 self.assertEqual(Appointment.objects.count(), 0)
 
     def test_overlap_shows_clear_message_and_cancelled_slot_is_reusable(self):
-        self._make_appt(dentist=self.dentist_a, hour=9, minute=0, duration=30)
+        target_date = self.today + timedelta(days=1)
+        self._make_appt(
+            dentist=self.dentist_a,
+            target_date=target_date,
+            hour=9,
+            minute=0,
+            duration=30,
+        )
         self.client.force_login(self.secretary)
 
         overlap_response = self.client.post(
@@ -412,7 +423,7 @@ class AppointmentViewsTests(TestCase):
             {
                 "patient": self.patient.pk,
                 "dentist": self.dentist_a.pk,
-                "start": f"{self.today.isoformat()}T09:15",
+                "start": f"{target_date.isoformat()}T09:15",
                 "duration": "30",
                 "reason": "Chevauchement",
             },
@@ -427,7 +438,7 @@ class AppointmentViewsTests(TestCase):
             {
                 "patient": self.patient.pk,
                 "dentist": self.dentist_a.pk,
-                "start": f"{self.today.isoformat()}T09:30",
+                "start": f"{target_date.isoformat()}T09:30",
                 "duration": "30",
                 "reason": "Juste après",
             },
@@ -438,6 +449,7 @@ class AppointmentViewsTests(TestCase):
         # Créneau annulé réutilisable
         self._make_appt(
             dentist=self.dentist_a,
+            target_date=target_date,
             hour=11,
             minute=0,
             duration=30,
@@ -448,7 +460,7 @@ class AppointmentViewsTests(TestCase):
             {
                 "patient": self.patient.pk,
                 "dentist": self.dentist_a.pk,
-                "start": f"{self.today.isoformat()}T11:00",
+                "start": f"{target_date.isoformat()}T11:00",
                 "duration": "30",
                 "reason": "Reprise créneau",
             },
@@ -457,6 +469,7 @@ class AppointmentViewsTests(TestCase):
         self.assertEqual(Appointment.objects.count(), 4)
 
     def test_concurrent_integrity_error_is_handled_without_500(self):
+        target_date = self.today + timedelta(days=1)
         self.client.force_login(self.secretary)
         with patch.object(
             Appointment,
@@ -468,7 +481,7 @@ class AppointmentViewsTests(TestCase):
                 {
                     "patient": self.patient.pk,
                     "dentist": self.dentist_a.pk,
-                    "start": f"{self.today.isoformat()}T15:00",
+                    "start": f"{target_date.isoformat()}T15:00",
                     "duration": "30",
                     "reason": "Conflit simultané",
                 },
@@ -478,7 +491,8 @@ class AppointmentViewsTests(TestCase):
         self.assertEqual(Appointment.objects.count(), 0)
 
     def test_create_rejects_duration_above_max_without_500(self):
-        start_str = f"{self.today.isoformat()}T14:00"
+        target_date = self.today + timedelta(days=1)
+        start_str = f"{target_date.isoformat()}T14:00"
         self.client.force_login(self.secretary)
 
         for bad_duration in ("481", "100000", "999999999999"):
@@ -584,6 +598,7 @@ class AppointmentEditAndStatusTests(TestCase):
             is_archived=True,
         )
         self.today = timezone.localdate()
+        self.future_date = self.today + timedelta(days=1)
         self.list_url = reverse("appointments:list")
         self.appt = self._make_appt(hour=9, minute=0, duration=45, reason="Initial")
         self.edit_url = reverse("appointments:edit", args=[self.appt.pk])
@@ -607,7 +622,7 @@ class AppointmentEditAndStatusTests(TestCase):
         reason="Consultation",
         created_by=None,
     ):
-        start = self._local_dt(target_date or self.today, hour, minute)
+        start = self._local_dt(target_date or self.future_date, hour, minute)
         return Appointment.objects.create(
             patient=patient or self.patient,
             dentist=dentist or self.dentist_a,
@@ -664,16 +679,18 @@ class AppointmentEditAndStatusTests(TestCase):
     def test_edit_prefills_duration_and_start_and_links_appear_in_list(self):
         self.client.force_login(self.secretary)
 
-        list_response = self.client.get(self.list_url)
+        list_response = self.client.get(
+            self.list_url, {"date": self.future_date.isoformat()}
+        )
         self.assertContains(list_response, self.edit_url)
         self.assertContains(list_response, self.status_url)
 
         response = self.client.get(self.edit_url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["form"].initial["duration"], 45)
-        self.assertContains(response, f"{self.today.isoformat()}T09:00")
+        self.assertContains(response, f"{self.future_date.isoformat()}T09:00")
         self.assertContains(
-            response, f"{self.list_url}?date={self.today.isoformat()}"
+            response, f"{self.list_url}?date={self.future_date.isoformat()}"
         )
 
     def test_edit_updates_fields_preserves_created_by_and_status_and_no_self_overlap(self):
@@ -687,19 +704,19 @@ class AppointmentEditAndStatusTests(TestCase):
             {
                 "patient": self.patient.pk,
                 "dentist": self.dentist_a.pk,
-                "start": f"{self.today.isoformat()}T09:15",
+                "start": f"{self.future_date.isoformat()}T09:15",
                 "duration": "60",
                 "reason": "Soin mis à jour",
             },
             follow=True,
         )
         self.assertRedirects(
-            response, f"{self.list_url}?date={self.today.isoformat()}"
+            response, f"{self.list_url}?date={self.future_date.isoformat()}"
         )
         self.assertContains(response, "Le rendez-vous a été mis à jour.")
 
         self.appt.refresh_from_db()
-        self.assertEqual(self.appt.start, self._local_dt(self.today, 9, 15))
+        self.assertEqual(self.appt.start, self._local_dt(self.future_date, 9, 15))
         self.assertEqual(self.appt.end - self.appt.start, timedelta(minutes=60))
         self.assertEqual(self.appt.reason, "Soin mis à jour")
         self.assertEqual(self.appt.created_by, self.secretary)
@@ -714,7 +731,7 @@ class AppointmentEditAndStatusTests(TestCase):
             {
                 "patient": self.patient.pk,
                 "dentist": self.dentist_a.pk,
-                "start": f"{self.today.isoformat()}T09:45",
+                "start": f"{self.future_date.isoformat()}T09:45",
                 "duration": "30",
                 "reason": "Chevauchement",
             },
@@ -736,7 +753,7 @@ class AppointmentEditAndStatusTests(TestCase):
                 {
                     "patient": self.patient.pk,
                     "dentist": self.dentist_a.pk,
-                    "start": f"{self.today.isoformat()}T15:00",
+                    "start": f"{self.future_date.isoformat()}T15:00",
                     "duration": "30",
                     "reason": "Conflit simultané",
                 },
@@ -767,7 +784,7 @@ class AppointmentEditAndStatusTests(TestCase):
             {
                 "patient": self.archived_patient.pk,
                 "dentist": self.dentist_a.pk,
-                "start": f"{self.today.isoformat()}T11:00",
+                "start": f"{self.future_date.isoformat()}T11:00",
                 "duration": "30",
                 "reason": "RDV archivé modifié",
             },
@@ -783,7 +800,7 @@ class AppointmentEditAndStatusTests(TestCase):
             {
                 "patient": self.other_archived_patient.pk,
                 "dentist": self.dentist_a.pk,
-                "start": f"{self.today.isoformat()}T11:00",
+                "start": f"{self.future_date.isoformat()}T11:00",
                 "duration": "30",
                 "reason": "Autre archivé",
             },
@@ -811,7 +828,7 @@ class AppointmentEditAndStatusTests(TestCase):
             {
                 "patient": self.patient.pk,
                 "dentist": self.dentist_a.pk,
-                "start": f"{self.today.isoformat()}T13:00",
+                "start": f"{self.future_date.isoformat()}T13:00",
                 "duration": "30",
                 "reason": "Annulé (motif mis à jour)",
             },
@@ -836,7 +853,7 @@ class AppointmentEditAndStatusTests(TestCase):
             follow=True,
         )
         self.assertRedirects(
-            response, f"{self.list_url}?date={self.today.isoformat()}"
+            response, f"{self.list_url}?date={self.future_date.isoformat()}"
         )
         self.assertContains(response, "Statut mis à jour : Terminé.")
         self.appt.refresh_from_db()
@@ -859,7 +876,7 @@ class AppointmentEditAndStatusTests(TestCase):
             follow=True,
         )
         self.assertRedirects(
-            bad_response, f"{self.list_url}?date={self.today.isoformat()}"
+            bad_response, f"{self.list_url}?date={self.future_date.isoformat()}"
         )
         self.assertContains(bad_response, "Statut de rendez-vous invalide.")
         self.appt.refresh_from_db()
@@ -882,7 +899,7 @@ class AppointmentEditAndStatusTests(TestCase):
             follow=True,
         )
         self.assertRedirects(
-            response, f"{self.list_url}?date={self.today.isoformat()}"
+            response, f"{self.list_url}?date={self.future_date.isoformat()}"
         )
         self.assertContains(response, "Statut mis à jour : Planifié.")
         cancelled.refresh_from_db()
@@ -907,7 +924,7 @@ class AppointmentEditAndStatusTests(TestCase):
             follow=True,
         )
         self.assertRedirects(
-            response, f"{self.list_url}?date={self.today.isoformat()}"
+            response, f"{self.list_url}?date={self.future_date.isoformat()}"
         )
         self.assertContains(response, REACTIVATION_OVERLAP_ERROR_MESSAGE)
         cancelled.refresh_from_db()
@@ -935,7 +952,7 @@ class AppointmentEditAndStatusTests(TestCase):
                 follow=True,
             )
         self.assertRedirects(
-            response, f"{self.list_url}?date={self.today.isoformat()}"
+            response, f"{self.list_url}?date={self.future_date.isoformat()}"
         )
         self.assertContains(response, REACTIVATION_OVERLAP_ERROR_MESSAGE)
         cancelled.refresh_from_db()
@@ -1012,7 +1029,7 @@ class AppointmentEditAndStatusTests(TestCase):
             {
                 "patient": self.patient.pk,
                 "dentist": inactive_dentist.pk,
-                "start": f"{self.today.isoformat()}T12:00",
+                "start": f"{self.future_date.isoformat()}T12:00",
                 "duration": "30",
                 "reason": "Création refusée",
             },
@@ -1031,7 +1048,7 @@ class AppointmentEditAndStatusTests(TestCase):
             {
                 "patient": self.patient.pk,
                 "dentist": inactive_dentist.pk,
-                "start": f"{self.today.isoformat()}T11:00",
+                "start": f"{self.future_date.isoformat()}T11:00",
                 "duration": "30",
                 "reason": "Motif mis à jour",
             },
@@ -1046,7 +1063,7 @@ class AppointmentEditAndStatusTests(TestCase):
             {
                 "patient": self.patient.pk,
                 "dentist": other_inactive.pk,
-                "start": f"{self.today.isoformat()}T11:00",
+                "start": f"{self.future_date.isoformat()}T11:00",
                 "duration": "30",
                 "reason": "Autre inactif",
             },
@@ -1361,7 +1378,7 @@ class AppointmentPrefillAndUpcomingTests(TestCase):
         )
         self.list_url = reverse("appointments:list")
         self.create_url = reverse("appointments:create")
-        self.target_date = date(2027, 1, 15)
+        self.target_date = timezone.localdate() + timedelta(days=15)
 
     def test_agenda_day_and_week_new_button_passes_selected_date(self):
         self.client.force_login(self.secretary)
@@ -1748,3 +1765,221 @@ class AppointmentWhatsAppTests(TestCase):
                 self.assertContains(response, 'target="_blank"')
                 self.assertContains(response, 'rel="noopener noreferrer"')
                 self.assertContains(response, "WhatsApp")
+
+
+class AppointmentPastDateValidationTests(TestCase):
+    def setUp(self):
+        self.dentist = User.objects.create_user(
+            username="dr_past",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Amine",
+            last_name="Benali",
+        )
+        self.secretary = User.objects.create_user(
+            username="sec_past",
+            password="test-password-123!",
+            role=User.Role.SECRETARY,
+            first_name="Sara",
+            last_name="Khelifi",
+        )
+        self.patient = Patient.objects.create(
+            last_name="Mansouri",
+            first_name="Karim",
+            phone="0550001122",
+        )
+        self.create_url = reverse("appointments:create")
+        self.client.force_login(self.secretary)
+
+    def _payload(self, start_dt, duration=30, reason="Consultation"):
+        return {
+            "patient": self.patient.pk,
+            "dentist": self.dentist.pk,
+            "start": timezone.localtime(start_dt, ALGIERS).strftime("%Y-%m-%dT%H:%M"),
+            "duration": duration,
+            "reason": reason,
+        }
+
+    def test_create_past_appointment_rejected_with_grace_period(self):
+        fixed_now = datetime(2026, 12, 31, 10, 30, 0, tzinfo=ALGIERS)
+        with patch("django.utils.timezone.now", return_value=fixed_now):
+            too_old = fixed_now - timedelta(minutes=16)
+            response = self.client.post(self.create_url, self._payload(too_old))
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, PAST_APPOINTMENT_ERROR_MESSAGE)
+            self.assertIn("start", response.context["form"].errors)
+            self.assertEqual(Appointment.objects.count(), 0)
+
+            within_grace = fixed_now - timedelta(minutes=15)
+            grace_response = self.client.post(
+                self.create_url, self._payload(within_grace, reason="Sans RDV")
+            )
+            self.assertEqual(grace_response.status_code, 302)
+            self.assertEqual(Appointment.objects.count(), 1)
+
+    def test_create_future_appointment_accepted(self):
+        fixed_now = datetime(2026, 12, 31, 10, 30, 0, tzinfo=ALGIERS)
+        future_start = fixed_now + timedelta(days=2)
+        with patch("django.utils.timezone.now", return_value=fixed_now):
+            response = self.client.post(
+                self.create_url, self._payload(future_start, reason="Contrôle")
+            )
+        self.assertEqual(response.status_code, 302)
+        appt = Appointment.objects.get()
+        self.assertEqual(appt.reason, "Contrôle")
+        self.assertEqual(appt.start, future_start)
+
+    def test_edit_reason_of_past_appointment_accepted_comparing_to_minute(self):
+        old_start = datetime(2026, 12, 1, 9, 15, 42, 123456, tzinfo=ALGIERS)
+        old_appt = Appointment.objects.create(
+            patient=self.patient,
+            dentist=self.dentist,
+            start=old_start,
+            end=old_start + timedelta(minutes=30),
+            reason="Ancien motif",
+            status=Appointment.Status.DONE,
+            created_by=self.secretary,
+        )
+        edit_url = reverse("appointments:edit", args=[old_appt.pk])
+        fixed_now = datetime(2026, 12, 31, 10, 30, 0, tzinfo=ALGIERS)
+
+        with patch("django.utils.timezone.now", return_value=fixed_now):
+            response = self.client.post(
+                edit_url,
+                self._payload(old_start, reason="Motif corrigé"),
+            )
+        self.assertEqual(response.status_code, 302)
+        old_appt.refresh_from_db()
+        self.assertEqual(old_appt.reason, "Motif corrigé")
+        self.assertEqual(
+            timezone.localtime(old_appt.start, ALGIERS),
+            old_start.replace(second=0, microsecond=0),
+        )
+
+    def test_move_appointment_to_past_rejected(self):
+        fixed_now = datetime(2026, 12, 31, 10, 30, 0, tzinfo=ALGIERS)
+        future_start = fixed_now + timedelta(days=2)
+        future_appt = Appointment.objects.create(
+            patient=self.patient,
+            dentist=self.dentist,
+            start=future_start,
+            end=future_start + timedelta(minutes=30),
+            reason="Initial",
+            status=Appointment.Status.SCHEDULED,
+            created_by=self.secretary,
+        )
+        old_start = fixed_now - timedelta(days=5)
+        old_appt = Appointment.objects.create(
+            patient=self.patient,
+            dentist=self.dentist,
+            start=old_start,
+            end=old_start + timedelta(minutes=30),
+            reason="Ancien",
+            status=Appointment.Status.DONE,
+            created_by=self.secretary,
+        )
+
+        with patch("django.utils.timezone.now", return_value=fixed_now):
+            move_future_resp = self.client.post(
+                reverse("appointments:edit", args=[future_appt.pk]),
+                self._payload(fixed_now - timedelta(minutes=20), reason="Déplacé"),
+            )
+            self.assertEqual(move_future_resp.status_code, 200)
+            self.assertContains(move_future_resp, PAST_APPOINTMENT_ERROR_MESSAGE)
+            future_appt.refresh_from_db()
+            self.assertEqual(future_appt.start, future_start)
+            self.assertEqual(future_appt.reason, "Initial")
+
+            move_old_resp = self.client.post(
+                reverse("appointments:edit", args=[old_appt.pk]),
+                self._payload(old_start - timedelta(hours=1), reason="Déplacé ancien"),
+            )
+            self.assertEqual(move_old_resp.status_code, 200)
+            self.assertContains(move_old_resp, PAST_APPOINTMENT_ERROR_MESSAGE)
+            old_appt.refresh_from_db()
+            self.assertEqual(old_appt.start, old_start)
+            self.assertEqual(old_appt.reason, "Ancien")
+
+    def test_start_widget_min_set_on_create_only_and_refreshed(self):
+        first_now = datetime(2026, 12, 31, 10, 30, 0, tzinfo=ALGIERS)
+        second_now = datetime(2026, 12, 31, 10, 45, 0, tzinfo=ALGIERS)
+
+        with patch("django.utils.timezone.now", return_value=first_now):
+            resp1 = self.client.get(self.create_url)
+            self.assertEqual(resp1.status_code, 200)
+            self.assertEqual(
+                resp1.context["form"].fields["start"].widget.attrs.get("min"),
+                "2026-12-31T10:15",
+            )
+            self.assertContains(resp1, 'min="2026-12-31T10:15"')
+
+        with patch("django.utils.timezone.now", return_value=second_now):
+            resp2 = self.client.get(self.create_url)
+            self.assertEqual(resp2.status_code, 200)
+            self.assertEqual(
+                resp2.context["form"].fields["start"].widget.attrs.get("min"),
+                "2026-12-31T10:30",
+            )
+
+        old_appt = Appointment.objects.create(
+            patient=self.patient,
+            dentist=self.dentist,
+            start=first_now - timedelta(days=2),
+            end=first_now - timedelta(days=2) + timedelta(minutes=30),
+            reason="Ancien",
+            status=Appointment.Status.DONE,
+            created_by=self.secretary,
+        )
+        with patch("django.utils.timezone.now", return_value=second_now):
+            edit_resp = self.client.get(
+                reverse("appointments:edit", args=[old_appt.pk])
+            )
+            self.assertEqual(edit_resp.status_code, 200)
+            self.assertNotIn(
+                "min", edit_resp.context["form"].fields["start"].widget.attrs
+            )
+            form_default = AppointmentForm(instance=old_appt)
+            self.assertNotIn("min", form_default.fields["start"].widget.attrs)
+
+    def test_get_appointment_initial_handles_past_and_today_dates(self):
+        # Jour passé : ignoré
+        morning_now = datetime(2026, 12, 31, 8, 15, 0, tzinfo=ALGIERS)
+        with patch("django.utils.timezone.now", return_value=morning_now):
+            self.assertNotIn(
+                "start", get_appointment_initial(raw_date="2026-12-30")
+            )
+            # Aujourd'hui avant 09:00 : 09:00
+            self.assertEqual(
+                get_appointment_initial(raw_date="2026-12-31")["start"],
+                datetime(2026, 12, 31, 9, 0, tzinfo=ALGIERS),
+            )
+            # Jour futur : 09:00
+            self.assertEqual(
+                get_appointment_initial(raw_date="2027-01-02")["start"],
+                datetime(2027, 1, 2, 9, 0, tzinfo=ALGIERS),
+            )
+
+        # Aujourd'hui après 09:00 : prochain quart d'heure
+        cases = [
+            (datetime(2026, 12, 31, 9, 0, 1, tzinfo=ALGIERS), datetime(2026, 12, 31, 9, 15, tzinfo=ALGIERS)),
+            (datetime(2026, 12, 31, 14, 15, 0, tzinfo=ALGIERS), datetime(2026, 12, 31, 14, 30, tzinfo=ALGIERS)),
+            (datetime(2026, 12, 31, 23, 44, 59, tzinfo=ALGIERS), datetime(2026, 12, 31, 23, 45, tzinfo=ALGIERS)),
+        ]
+        for current_now, expected_start in cases:
+            with self.subTest(now=current_now):
+                with patch("django.utils.timezone.now", return_value=current_now):
+                    self.assertEqual(
+                        get_appointment_initial(raw_date="2026-12-31")["start"],
+                        expected_start,
+                    )
+
+        # Prochain quart d'heure le lendemain : rien
+        for late_now in (
+            datetime(2026, 12, 31, 23, 45, 0, tzinfo=ALGIERS),
+            datetime(2026, 12, 31, 23, 59, 0, tzinfo=ALGIERS),
+        ):
+            with self.subTest(late_now=late_now):
+                with patch("django.utils.timezone.now", return_value=late_now):
+                    self.assertNotIn(
+                        "start", get_appointment_initial(raw_date="2026-12-31")
+                    )
