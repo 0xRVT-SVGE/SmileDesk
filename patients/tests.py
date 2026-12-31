@@ -12,7 +12,7 @@ from accounts.models import User
 from appointments.models import Appointment
 from care.models import ActType, PerformedAct
 
-from .forms import DentistPatientForm, PatientForm
+from .forms import PHONE_ERROR_MESSAGE, DentistPatientForm, PatientForm
 from .models import Patient
 
 TEST_PASSWORD = "test-password-123!"
@@ -127,6 +127,85 @@ class PatientFormTests(TestCase):
         )
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["consent_date"], today)
+
+    def test_valid_phone_formats_preserved_for_patient_and_dentist_forms(self):
+        valid_phones = [
+            "0550123456",
+            "0661 22 33 44",
+            "07.70.11.22.33",
+            "05-50-12-34-56",
+            "05 50.12-34 56",
+            "+213550123456",
+            "+213 661-22.33 44",
+            "+213 7 70 11 22 33",
+        ]
+        for form_class in (PatientForm, DentistPatientForm):
+            for raw_phone in valid_phones:
+                with self.subTest(form=form_class.__name__, phone=raw_phone):
+                    form = form_class(
+                        data={
+                            "last_name": "Kaci",
+                            "first_name": "Amine",
+                            "phone": raw_phone,
+                        }
+                    )
+                    self.assertTrue(form.is_valid(), form.errors)
+                    self.assertEqual(form.cleaned_data["phone"], raw_phone)
+
+    def test_valid_phone_saved_as_entered(self):
+        raw_phone = "+213 550.12-34 56"
+        form = PatientForm(
+            data={
+                "last_name": "Kaci",
+                "first_name": "Amine",
+                "phone": raw_phone,
+            }
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        patient = form.save()
+        patient.refresh_from_db()
+        self.assertEqual(patient.phone, raw_phone)
+
+    def test_invalid_phone_formats_rejected_for_patient_and_dentist_forms(self):
+        invalid_phones = [
+            "021123456",
+            "0211234567",
+            "0412345678",
+            "0812345678",
+            "055012345",
+            "05501234567",
+            "00213550123456",
+            "213550123456",
+            "+2130550123456",
+            "+21321123456",
+            "+21355012345",
+            "+2135501234567",
+            "+33612345678",
+            "+",
+            "++213550123456",
+            "0550+123456",
+            "05501234ab",
+            "0550/123456",
+            "(05)50123456",
+            "0550\t123456",
+            "0550\xa0123456",
+            "٠٥٥٠١٢٣٤٥٦",
+            "055012345٢",
+            "055012345²",
+        ]
+        for form_class in (PatientForm, DentistPatientForm):
+            for raw_phone in invalid_phones:
+                with self.subTest(form=form_class.__name__, phone=raw_phone):
+                    form = form_class(
+                        data={
+                            "last_name": "Kaci",
+                            "first_name": "Amine",
+                            "phone": raw_phone,
+                        }
+                    )
+                    self.assertFalse(form.is_valid())
+                    self.assertIn("phone", form.errors)
+                    self.assertEqual(form.errors["phone"], [PHONE_ERROR_MESSAGE])
 
 
 class PatientViewsBaseTestCase(TestCase):
