@@ -177,6 +177,21 @@ class AuthenticationAndHomeTests(TestCase):
         response = self.client.get(reverse("accounts:logout"))
         self.assertEqual(response.status_code, 405)
 
+    def test_admin_login_post_does_not_authenticate(self):
+        response = self.client.post(
+            "/admin/login/",
+            {
+                "username": self.superuser_no_role.username,
+                "password": TEST_PASSWORD,
+            },
+        )
+        self.assertRedirects(
+            response,
+            f"{reverse('accounts:login')}?next=/admin/",
+            fetch_redirect_response=False,
+        )
+        self.assertFalse(response.wsgi_request.user.is_authenticated)
+
 
 class LoginRateLimitTests(TestCase):
     @classmethod
@@ -287,6 +302,21 @@ class LoginRateLimitTests(TestCase):
             reverse("accounts:home"),
             fetch_redirect_response=False,
         )
+
+    def test_lockout_normalizes_username_nfkc(self):
+        dr_amrani = User.objects.create_user(
+            username="dr_amrani",
+            password=TEST_PASSWORD,
+            role=User.Role.DENTIST,
+        )
+        for _ in range(MAX_LOGIN_ATTEMPTS):
+            response = self._post_login(dr_amrani.username, "wrong-password")
+            self.assertEqual(response.status_code, 200)
+
+        blocked = self._post_login("\uff44r_amrani", TEST_PASSWORD)
+        self.assertEqual(blocked.status_code, 429)
+        self.assertContains(blocked, LOCKOUT_ERROR_MESSAGE, status_code=429)
+        self.assertFalse(blocked.wsgi_request.user.is_authenticated)
 
 
 class PasswordChangeTests(TestCase):
