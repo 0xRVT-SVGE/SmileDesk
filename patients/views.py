@@ -4,6 +4,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from accounts.decorators import role_required
 from accounts.models import User
+from appointments.services import get_upcoming_patient_appointments
 from care.forms import CANCEL_ACT_REASON_CHOICES
 from care.services import get_patient_acts
 from payments.forms import CANCEL_PAYMENT_REASON_CHOICES
@@ -39,6 +40,7 @@ def patient_detail(request, pk):
     can_manage_acts = request.user.role == User.Role.DENTIST
     can_cancel_payments = request.user.role == User.Role.DENTIST
     acts = get_patient_acts(patient, request.user)
+    upcoming_appointments = list(get_upcoming_patient_appointments(patient))
     payments = get_patient_payments(patient)
     patient_balance = balance(patient)
     return render(
@@ -46,6 +48,7 @@ def patient_detail(request, pk):
         "patients/patient_detail.html",
         {
             "patient": patient,
+            "upcoming_appointments": upcoming_appointments,
             "acts": acts,
             "show_clinical_notes": show_clinical_notes,
             "can_manage_acts": can_manage_acts,

@@ -14,6 +14,7 @@ from .forms import AppointmentForm, AppointmentStatusForm
 from .models import Appointment
 from .services import (
     create_appointment,
+    get_appointment_initial,
     get_day_appointments,
     get_dentists,
     get_week_appointments,
@@ -98,7 +99,11 @@ def appointment_create(request):
                 messages.success(request, "Le rendez-vous a été enregistré.")
                 return _redirect_to_appointment_day(appointment)
     else:
-        form = AppointmentForm()
+        initial = get_appointment_initial(
+            request.GET.get("patient"),
+            request.GET.get("date"),
+        )
+        form = AppointmentForm(initial=initial)
 
     return render(
         request,

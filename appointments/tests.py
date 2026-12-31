@@ -18,6 +18,7 @@ from .services import (
     OVERLAP_ERROR_MESSAGE,
     REACTIVATION_OVERLAP_ERROR_MESSAGE,
     get_dentists,
+    get_upcoming_patient_appointments,
     get_week_bounds,
 )
 
@@ -1321,3 +1322,203 @@ class AppointmentWeekViewTests(TestCase):
         unknown_view = self.client.get(self.list_url, {"view": "month"})
         self.assertEqual(unknown_view.status_code, 200)
         self.assertEqual(unknown_view.context["view"], "day")
+
+
+class AppointmentPrefillAndUpcomingTests(TestCase):
+    def setUp(self):
+        self.dentist = User.objects.create_user(
+            username="dr_prefill",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Amine",
+            last_name="Benali",
+        )
+        self.secretary = User.objects.create_user(
+            username="sec_prefill",
+            password="test-password-123!",
+            role=User.Role.SECRETARY,
+            first_name="Sara",
+            last_name="Khelifi",
+        )
+        self.patient = Patient.objects.create(
+            last_name="Mansouri",
+            first_name="Karim",
+            phone="0550001122",
+        )
+        self.other_patient = Patient.objects.create(
+            last_name="Saidi",
+            first_name="Lina",
+            phone="0550003344",
+        )
+        self.archived_patient = Patient.objects.create(
+            last_name="Zidane",
+            first_name="Nadia",
+            phone="0550009988",
+            is_archived=True,
+        )
+        self.list_url = reverse("appointments:list")
+        self.create_url = reverse("appointments:create")
+        self.target_date = date(2027, 1, 15)
+
+    def test_agenda_day_and_week_new_button_passes_selected_date(self):
+        self.client.force_login(self.secretary)
+        expected_href = f'href="{self.create_url}?date={self.target_date.isoformat()}"'
+        for view_mode in ("day", "week"):
+            with self.subTest(view=view_mode):
+                response = self.client.get(
+                    self.list_url,
+                    {"view": view_mode, "date": self.target_date.isoformat()},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, expected_href)
+
+    def test_create_prefills_patient_and_date_at_09_00(self):
+        self.client.force_login(self.secretary)
+        expected_start = timezone.make_aware(
+            datetime.combine(self.target_date, time(9, 0)),
+            ALGIERS,
+        )
+
+        only_patient = self.client.get(
+            self.create_url, {"patient": self.patient.pk}
+        )
+        self.assertEqual(only_patient.status_code, 200)
+        self.assertEqual(
+            only_patient.context["form"].initial.get("patient"), self.patient.pk
+        )
+        self.assertNotIn("start", only_patient.context["form"].initial)
+        self.assertContains(
+            only_patient, f'<option value="{self.patient.pk}" selected>'
+        )
+
+        only_date = self.client.get(
+            self.create_url, {"date": self.target_date.isoformat()}
+        )
+        self.assertEqual(only_date.status_code, 200)
+        self.assertEqual(only_date.context["form"].initial.get("start"), expected_start)
+        self.assertNotIn("patient", only_date.context["form"].initial)
+        self.assertContains(
+            only_date, f'value="{self.target_date.isoformat()}T09:00"'
+        )
+
+        both = self.client.get(
+            self.create_url,
+            {"patient": self.patient.pk, "date": self.target_date.isoformat()},
+        )
+        self.assertEqual(both.status_code, 200)
+        self.assertEqual(both.context["form"].initial.get("patient"), self.patient.pk)
+        self.assertEqual(both.context["form"].initial.get("start"), expected_start)
+
+    def test_create_ignores_invalid_or_archived_patient_without_500(self):
+        self.client.force_login(self.dentist)
+        for bad_patient in (
+            "abc",
+            "²",
+            "-1",
+            "0",
+            "99999",
+            "9999999999999999999999999",
+            str(self.archived_patient.pk),
+        ):
+            with self.subTest(patient=bad_patient):
+                response = self.client.get(self.create_url, {"patient": bad_patient})
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("patient", response.context["form"].initial)
+
+    def test_create_ignores_invalid_or_out_of_range_date_without_500(self):
+        self.client.force_login(self.dentist)
+        for bad_date in (
+            "pas-une-date",
+            "2026-13-45",
+            "0001-01-01",
+            "1999-12-31",
+            "2101-01-01",
+            "9999-12-31",
+        ):
+            with self.subTest(date=bad_date):
+                response = self.client.get(self.create_url, {"date": bad_date})
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("start", response.context["form"].initial)
+
+    def test_create_prefills_valid_param_when_other_is_invalid(self):
+        self.client.force_login(self.secretary)
+        expected_start = timezone.make_aware(
+            datetime.combine(self.target_date, time(9, 0)),
+            ALGIERS,
+        )
+
+        valid_patient = self.client.get(
+            self.create_url,
+            {"patient": self.patient.pk, "date": "1999-12-31"},
+        )
+        self.assertEqual(valid_patient.status_code, 200)
+        self.assertEqual(
+            valid_patient.context["form"].initial.get("patient"), self.patient.pk
+        )
+        self.assertNotIn("start", valid_patient.context["form"].initial)
+
+        valid_date = self.client.get(
+            self.create_url,
+            {
+                "patient": self.archived_patient.pk,
+                "date": self.target_date.isoformat(),
+            },
+        )
+        self.assertEqual(valid_date.status_code, 200)
+        self.assertNotIn("patient", valid_date.context["form"].initial)
+        self.assertEqual(
+            valid_date.context["form"].initial.get("start"), expected_start
+        )
+
+    def test_get_upcoming_patient_appointments_filters_and_orders(self):
+        now = timezone.now()
+        past_appt = Appointment.objects.create(
+            patient=self.patient,
+            dentist=self.dentist,
+            start=now - timedelta(hours=2),
+            end=now - timedelta(hours=1),
+            reason="Passé",
+            status=Appointment.Status.SCHEDULED,
+            created_by=self.secretary,
+        )
+        cancelled_appt = Appointment.objects.create(
+            patient=self.patient,
+            dentist=self.dentist,
+            start=now + timedelta(days=1),
+            end=now + timedelta(days=1, minutes=30),
+            reason="Annulé",
+            status=Appointment.Status.CANCELLED,
+            created_by=self.secretary,
+        )
+        Appointment.objects.create(
+            patient=self.other_patient,
+            dentist=self.dentist,
+            start=now + timedelta(days=1, hours=2),
+            end=now + timedelta(days=1, hours=2, minutes=30),
+            reason="Autre patient",
+            status=Appointment.Status.SCHEDULED,
+            created_by=self.secretary,
+        )
+        later_appt = Appointment.objects.create(
+            patient=self.patient,
+            dentist=self.dentist,
+            start=now + timedelta(days=3),
+            end=now + timedelta(days=3, minutes=30),
+            reason="Plus tard",
+            status=Appointment.Status.SCHEDULED,
+            created_by=self.secretary,
+        )
+        sooner_appt = Appointment.objects.create(
+            patient=self.patient,
+            dentist=self.dentist,
+            start=now + timedelta(days=2),
+            end=now + timedelta(days=2, minutes=30),
+            reason="Bientôt",
+            status=Appointment.Status.ARRIVED,
+            created_by=self.secretary,
+        )
+
+        result = list(get_upcoming_patient_appointments(self.patient))
+        self.assertEqual(result, [sooner_appt, later_appt])
+        self.assertNotIn(past_appt, result)
+        self.assertNotIn(cancelled_appt, result)
