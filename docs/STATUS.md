@@ -29,9 +29,10 @@
 - J7 (Mourad, `feature/caisse`, fusionné PR #26) : `GET /payments/summary/` (`DENTIST`/`SECRETARY`, `POST` 405), `payments/services.py` (`parse_summary_date` bornée à `2000–2100` avec repli sur aujourd'hui sans 500, `get_daily_summary` hors paiements annulés avec total global et par mode, `get_patients_with_balance_due` en 2 agrégations séparées anti-produit cartésien et nombre constant de requêtes, `.only()` sans champs cliniques), `templates/payments/summary.html` (navigation par jour, totaux par mode, encaissements du jour, débiteurs triés décroissant, patients archivés « (archivé) » sans lien), lien « Caisse » dans `_navbar.html` si `user.role`, `payments:summary` ajouté à `accounts/test_permissions_matrix.py` et `docs/ARCHITECTURE.md`, 6 tests ajoutés dans `payments/tests.py` + tests navbar (`config/test_base_template.py`) (aucune migration ; 193/196 OK au run initial puis 6/6 `PaymentSummaryTests` OK après correction de 2 assertions de test)
 - J7 (`/payments/summary/` — paiements annulés ce jour) : `payments/services.py` (`_day_bounds`, `get_cancelled_payments_for_day` filtrant sur `cancelled_at` en jour local avec `select_related` et `.only()` sans champs cliniques, totaux existants inchangés), `payments/views.py` (`cancelled_payments` transmis au template), `templates/payments/summary.html` (section « Paiements annulés ce jour » entre encaissements et reste dû : heure d'annulation, patient archivé sans lien, montant, `paid_at` en `d/m/Y H:i`, motif, annulé par), `payments/tests.py` (1 test ajouté et 2 tests adaptés, 25/25 `payments` OK, aucune migration)
 - J7 (reçu non fiscal `GET /payments/<id>/receipt/`) : `payments/services.py` (`get_payment_receipt_data` avec `.only()` sans champs cliniques et calcul du solde via `balance()`), `payments/views.py` (`payment_receipt` `@role_required(DENTIST, SECRETARY)` + `@require_GET`, 404 si patient archivé), `payments/urls.py` (`payments:receipt`), `templates/payments/receipt.html` (mention « Reçu non fiscal », numéro, date, patient, montant, mode, encaissé par, reste dû/avance/soldé, bandeau « ANNULÉ » si annulé, boutons `d-print-none`), `static/js/print-receipt.js` (bouton Imprimer sans JS inline), `d-print-none` ajouté sur `<nav>` dans `templates/includes/_navbar.html`, lien « Reçu » ajouté pour D et S dans `templates/payments/_patient_payments.html` (`Annuler` réservé au dentiste), `accounts/test_permissions_matrix.py`, `payments/tests.py` (+6 tests), `config/test_base_template.py` (+1 test) et `docs/ARCHITECTURE.md` mis à jour (206 tests OK, aucune migration)
+- J7 (RDV depuis la fiche patient et préremplissage agenda) : `appointments/services.py` (`get_upcoming_patient_appointments` filtrant les RDV à venir non annulés, `get_appointment_initial` validant `?patient=` et `?date=` à `09:00` dans `2000–2100` en ignorant les paramètres invalides/archivés sans 500), `appointments/views.py` (`appointment_create` en GET), `templates/appointments/appointment_list.html` (`?date=` sur « Nouveau rendez-vous » en vues jour et semaine), nouveau partial `templates/appointments/_patient_appointments.html` (section « Prochains rendez-vous », lien `{% url 'appointments:create' %}?patient={{ patient.pk }}`), `patients/views.py` (`upcoming_appointments` en liste), `templates/patients/patient_detail.html` (inclusion du partial et avertissement dans la modale d'archivage si RDV à venir), `docs/ARCHITECTURE.md`, `appointments/tests.py` (+6 tests) et `patients/tests.py` (+3 tests) mis à jour (215 tests OK, aucune migration)
 
 ## En cours
-- Reste à faire : RDV depuis la fiche (binôme)
+- Aucune tâche en cours (prêt pour la recette et la marge le 01/01)
 
 ## Bugs
 - Corrigés sur `fix/agenda` :
@@ -45,7 +46,7 @@
 | Module | Mourad | Binôme |
 |---|---|---|
 | Déjà fusionné | Setup, patients, comptes, actes, paiements, sauvegarde, modèle RDV (`feature/appointments`, PR #14), `seed_demo` (`feature/seed-demo`, PR #17), modification et statuts RDV (`feature/appointments-edit`, PR #18), `fix/agenda` (PR #20), vue semaine (`feature/agenda-week`, PR #21), audit (`feature/audit`, PR #22), revue des droits (`test/droits`, PR #23), durcissement (`fix/durcissement`, PR #24), blocage connexion et mot de passe (`feature/compte`, PR #25), caisse (`feature/caisse`, PR #26) | Template de base, RDV liste et création (`feature/appointments-pages`, PR #15), restauration testée et README (`docs/readme`, PR #19) |
-| Reste à faire | — | RDV depuis la fiche |
+| Reste à faire | — | — |
 | 01/01 | Ensemble : recette, marge | Ensemble : recette, marge |
 
 ## Catalogue
@@ -74,5 +75,5 @@ Le catalogue des actes est géré dans `/admin/` (déjà fait).
 - [x] Binôme : restauration testée (`scripts/backup.ps1` / `scripts/restore.ps1` sur base vide sous Windows)
 - [x] Binôme : rédaction de `README.md` (`docs/readme`)
 - [x] Binôme : reçu non fiscal
-- [ ] Binôme : RDV depuis la fiche patient
+- [x] Binôme : RDV depuis la fiche patient
 - [ ] Optionnel : demander Copilot Student

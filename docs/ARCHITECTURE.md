@@ -10,8 +10,9 @@
 | `care` | catalogue, actes réalisés | accounts, patients, audit |
 | `payments` | paiements, reste dû | accounts, patients, care, audit |
 
-Deux exceptions : la vue de la fiche patient assemble les actes (`care`) et les
-paiements (`payments`) ; la commande `seed_demo` (dans `accounts`) utilise toutes les apps.
+Deux exceptions : la vue de la fiche patient assemble les rendez-vous
+(`appointments`), les actes (`care`) et les paiements (`payments`) ; la
+commande `seed_demo` (dans `accounts`) utilise toutes les apps.
 
 Couches : `models.py` (données), `forms.py` (validation), `services.py` (règles métier),
 `views.py` (droits et enchaînement), templates (affichage).
@@ -62,7 +63,7 @@ D = dentiste, S = secrétaire.
 | `/patients/<id>/` | GET | D, S | notes cliniques : D seul |
 | `/patients/<id>/archive/` | POST | D, S | |
 | `/appointments/` | GET | D, S | date, view (day/week), dentist |
-| `/appointments/new/`, `/appointments/<id>/edit/` | GET, POST | D, S | patient, dentist, start, durée, reason |
+| `/appointments/new/`, `/appointments/<id>/edit/` | GET, POST | D, S | patient, dentist, start, durée, reason (`GET /appointments/new/` : `patient`, `date` optionnels) |
 | `/appointments/<id>/status/` | POST | D, S | status |
 | `/patients/<id>/acts/new/` | GET, POST | D | act_type, date, tooth, price, clinical_note |
 | `/acts/<id>/cancel/` | POST | D | reason |

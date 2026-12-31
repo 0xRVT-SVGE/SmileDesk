@@ -8,6 +8,7 @@ from django.utils import timezone
 from accounts.models import User
 from audit.models import AuditLog
 from audit.services import log
+from patients.models import Patient
 
 from .models import Appointment
 
@@ -18,6 +19,8 @@ REACTIVATION_OVERLAP_ERROR_MESSAGE = (
 )
 MIN_AGENDA_YEAR = 2000
 MAX_AGENDA_YEAR = 2100
+MAX_BIGINT_ID = 9_223_372_036_854_775_807
+DEFAULT_APPOINTMENT_START_TIME = time(9, 0)
 
 
 def _is_overlap_integrity_error(exc: IntegrityError) -> bool:
@@ -128,6 +131,50 @@ def get_week_appointments(
         }
         for day_date, day_appointments in grouped.items()
     ]
+
+
+def get_upcoming_patient_appointments(patient: Patient):
+    """Retourne les rendez-vous à venir et non annulés d'un patient, triés par début."""
+    return (
+        Appointment.objects.select_related("dentist")
+        .filter(patient=patient, start__gte=timezone.now())
+        .exclude(status=Appointment.Status.CANCELLED)
+        .order_by("start", "id")
+    )
+
+
+def get_appointment_initial(
+    raw_patient: str | None = None,
+    raw_date: str | None = None,
+) -> dict:
+    """Construit les valeurs initiales GET du formulaire de création sans erreur 500."""
+    initial = {}
+
+    cleaned_patient = (raw_patient or "").strip()
+    if cleaned_patient.isdecimal():
+        patient_id = int(cleaned_patient)
+        if 1 <= patient_id <= MAX_BIGINT_ID:
+            patient = Patient.objects.filter(
+                pk=patient_id, is_archived=False
+            ).first()
+            if patient is not None:
+                initial["patient"] = patient.pk
+
+    cleaned_date = (raw_date or "").strip()
+    if cleaned_date:
+        try:
+            parsed_date = date.fromisoformat(cleaned_date)
+        except ValueError:
+            parsed_date = None
+        if parsed_date is not None and (
+            MIN_AGENDA_YEAR <= parsed_date.year <= MAX_AGENDA_YEAR
+        ):
+            initial["start"] = timezone.make_aware(
+                datetime.combine(parsed_date, DEFAULT_APPOINTMENT_START_TIME),
+                timezone.get_current_timezone(),
+            )
+
+    return initial
 
 
 def create_appointment(form, created_by: User) -> Appointment:

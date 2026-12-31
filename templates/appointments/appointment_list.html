@@ -11,7 +11,7 @@
             Agenda du {{ selected_date|date:"d/m/Y" }}
         {% endif %}
     </h1>
-    <a href="{% url 'appointments:create' %}" class="btn btn-primary">
+    <a href="{% url 'appointments:create' %}?date={{ selected_date|date:'Y-m-d' }}" class="btn btn-primary">
         Nouveau rendez-vous
     </a>
 </div>

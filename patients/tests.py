@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
+from appointments.models import Appointment
 from care.models import ActType, PerformedAct
 
 from .forms import DentistPatientForm, PatientForm
@@ -718,3 +719,130 @@ class PatientArchiveViewTests(PatientViewsBaseTestCase):
         url = reverse("patients:archive", args=[self.archived_patient.pk])
         response = self.client.post(url)
         self.assertEqual(response.status_code, 404)
+
+
+class PatientDetailAppointmentsTests(PatientViewsBaseTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        now = timezone.now()
+        cls.future_first = Appointment.objects.create(
+            patient=cls.patient,
+            dentist=cls.dentist,
+            start=now + timedelta(days=1),
+            end=now + timedelta(days=1, minutes=30),
+            reason="Contrôle à venir",
+            status=Appointment.Status.SCHEDULED,
+            created_by=cls.secretary,
+        )
+        cls.future_second = Appointment.objects.create(
+            patient=cls.patient,
+            dentist=cls.dentist,
+            start=now + timedelta(days=4),
+            end=now + timedelta(days=4, minutes=45),
+            reason="Soin futur",
+            status=Appointment.Status.ARRIVED,
+            created_by=cls.secretary,
+        )
+        cls.future_cancelled = Appointment.objects.create(
+            patient=cls.patient,
+            dentist=cls.dentist,
+            start=now + timedelta(days=2),
+            end=now + timedelta(days=2, minutes=30),
+            reason="RDV annulé futur",
+            status=Appointment.Status.CANCELLED,
+            created_by=cls.secretary,
+        )
+        cls.past_appt = Appointment.objects.create(
+            patient=cls.patient,
+            dentist=cls.dentist,
+            start=now - timedelta(days=2),
+            end=now - timedelta(days=2) + timedelta(minutes=30),
+            reason="RDV déjà passé",
+            status=Appointment.Status.DONE,
+            created_by=cls.secretary,
+        )
+        cls.other_patient_appt = Appointment.objects.create(
+            patient=cls.other_patient,
+            dentist=cls.dentist,
+            start=now + timedelta(days=3),
+            end=now + timedelta(days=3, minutes=30),
+            reason="RDV autre patient",
+            status=Appointment.Status.SCHEDULED,
+            created_by=cls.secretary,
+        )
+
+    def test_detail_shows_upcoming_appointments_and_new_button(self):
+        detail_url = reverse("patients:detail", args=[self.patient.pk])
+        new_appt_url = f"{reverse('appointments:create')}?patient={self.patient.pk}"
+        edit_first_url = reverse("appointments:edit", args=[self.future_first.pk])
+
+        for user in (self.dentist, self.secretary):
+            with self.subTest(role=user.role):
+                self.client.force_login(user)
+                response = self.client.get(detail_url)
+                self.assertEqual(response.status_code, 200)
+                self.assertTemplateUsed(
+                    response, "appointments/_patient_appointments.html"
+                )
+                self.assertEqual(
+                    response.context["upcoming_appointments"],
+                    [self.future_first, self.future_second],
+                )
+                self.assertContains(response, "Prochains rendez-vous")
+                self.assertContains(response, f'href="{new_appt_url}"')
+                self.assertContains(response, f'href="{edit_first_url}"')
+                self.assertContains(response, self.future_first.reason)
+                self.assertContains(response, self.future_second.reason)
+                self.assertNotContains(response, self.future_cancelled.reason)
+                self.assertNotContains(response, self.past_appt.reason)
+                self.assertNotContains(response, self.other_patient_appt.reason)
+
+    def test_archive_modal_warns_when_upcoming_appointments_exist(self):
+        self.client.force_login(self.secretary)
+        response = self.client.get(reverse("patients:detail", args=[self.patient.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            "Attention : ce patient a <strong>2</strong> rendez-vous à venir.",
+            html=True,
+        )
+
+    def test_detail_empty_upcoming_appointments_has_no_archive_warning(self):
+        empty_patient = Patient.objects.create(
+            last_name="Kaci",
+            first_name="Meriem",
+            phone="0550777888",
+        )
+        now = timezone.now()
+        Appointment.objects.create(
+            patient=empty_patient,
+            dentist=self.dentist,
+            start=now + timedelta(days=1),
+            end=now + timedelta(days=1, minutes=30),
+            reason="Annulé uniquement",
+            status=Appointment.Status.CANCELLED,
+            created_by=self.secretary,
+        )
+        Appointment.objects.create(
+            patient=empty_patient,
+            dentist=self.dentist,
+            start=now - timedelta(days=1),
+            end=now - timedelta(days=1) + timedelta(minutes=30),
+            reason="Passé uniquement",
+            status=Appointment.Status.DONE,
+            created_by=self.secretary,
+        )
+
+        self.client.force_login(self.dentist)
+        response = self.client.get(
+            reverse("patients:detail", args=[empty_patient.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["upcoming_appointments"], [])
+        self.assertContains(response, "Aucun rendez-vous à venir.")
+        self.assertNotContains(response, "Attention : ce patient a")
+        self.assertContains(
+            response,
+            f'href="{reverse("appointments:create")}?patient={empty_patient.pk}"',
+        )

@@ -83,6 +83,8 @@
     </div>
 </div>
 
+{% include "appointments/_patient_appointments.html" %}
+
 {% include "care/_patient_acts.html" %}
 
 {% include "payments/_patient_payments.html" %}
@@ -108,6 +110,11 @@
                     Voulez-vous archiver le patient <strong>{{ patient }}</strong> ?
                     Il n'apparaîtra plus dans la liste active, mais son historique sera conservé.
                 </p>
+                {% if upcoming_appointments %}
+                    <div class="alert alert-warning mt-3 mb-0" role="alert">
+                        Attention : ce patient a <strong>{{ upcoming_appointments|length }}</strong> rendez-vous à venir.
+                    </div>
+                {% endif %}
                 {% if patient_balance > 0 %}
                     <div class="alert alert-warning mt-3 mb-0" role="alert">
                         Attention : ce patient a un reste dû de <strong>{{ patient_balance }} DA</strong>.
