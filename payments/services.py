@@ -36,13 +36,19 @@ def parse_summary_date(raw_date: str | None) -> tuple[date, bool]:
     return parsed, False
 
 
-def get_daily_summary(target_date: date) -> dict:
-    """Retourne les encaissements non annulés d'une journée (heure locale) et leurs totaux."""
+def _day_bounds(target_date: date) -> tuple[datetime, datetime]:
+    """Retourne les bornes [début, fin[ d'une journée en heure locale."""
     tz = timezone.get_current_timezone()
     day_start = timezone.make_aware(datetime.combine(target_date, time.min), tz)
     day_end = timezone.make_aware(
         datetime.combine(target_date + timedelta(days=1), time.min), tz
     )
+    return day_start, day_end
+
+
+def get_daily_summary(target_date: date) -> dict:
+    """Retourne les encaissements non annulés d'une journée (heure locale) et leurs totaux."""
+    day_start, day_end = _day_bounds(target_date)
     aggregate_field = DecimalField(max_digits=12, decimal_places=2)
 
     base_qs = Payment.objects.filter(
@@ -98,6 +104,34 @@ def get_daily_summary(target_date: date) -> dict:
         "by_method": by_method,
         "payments": payments,
     }
+
+
+def get_cancelled_payments_for_day(target_date: date) -> list[Payment]:
+    """Retourne les paiements annulés au cours d'une journée (heure locale)."""
+    day_start, day_end = _day_bounds(target_date)
+    return list(
+        Payment.objects.filter(
+            cancelled_at__gte=day_start,
+            cancelled_at__lt=day_end,
+        )
+        .select_related("patient", "cancelled_by")
+        .only(
+            "id",
+            "cancelled_at",
+            "paid_at",
+            "amount",
+            "cancel_reason",
+            "patient__id",
+            "patient__last_name",
+            "patient__first_name",
+            "patient__is_archived",
+            "cancelled_by__id",
+            "cancelled_by__username",
+            "cancelled_by__first_name",
+            "cancelled_by__last_name",
+        )
+        .order_by("cancelled_at", "id")
+    )
 
 
 def get_patients_with_balance_due() -> list[dict]:

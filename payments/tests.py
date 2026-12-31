@@ -603,14 +603,14 @@ class PaymentSummaryTests(TestCase):
             paid_at=self._aware(self.today, 16, 15),
             received_by=self.secretary,
         )
-        # Paiement annulé du jour : exclu
+        # Paiement annulé du jour : exclu des encaissements et des totaux
         Payment.objects.create(
             patient=patient,
             amount=Decimal("9000.00"),
             method=Payment.Method.OTHER,
             paid_at=self._aware(self.today, 11, 0),
             received_by=self.secretary,
-            cancelled_at=timezone.now(),
+            cancelled_at=self._aware(self.today, 15, 45),
             cancelled_by=self.dentist,
             cancel_reason="Erreur de saisie",
         )
@@ -638,7 +638,15 @@ class PaymentSummaryTests(TestCase):
         self.assertEqual(by_method[Payment.Method.CARD]["count"], 1)
         self.assertEqual(by_method[Payment.Method.OTHER]["total"], Decimal("0.00"))
         self.assertEqual(by_method[Payment.Method.OTHER]["count"], 0)
-        self.assertNotContains(response, "9000,00 DA")
+        html = response.content.decode("utf-8")
+        encaissements_html = html.split("Encaissements du ", 1)[1].split(
+            "Paiements annulés ce jour", 1
+        )[0]
+        cancelled_html = html.split("Paiements annulés ce jour", 1)[1].split(
+            "Patients avec reste dû", 1
+        )[0]
+        self.assertNotIn("9000,00 DA", encaissements_html)
+        self.assertIn("9000,00 DA", cancelled_html)
         self.assertContains(response, "7500,50 DA")
 
         # Filtrage sur la veille
@@ -647,6 +655,130 @@ class PaymentSummaryTests(TestCase):
         self.assertEqual(prev_resp.context["selected_date"], other_day)
         self.assertEqual(prev_resp.context["daily_summary"]["total"], Decimal("500.00"))
         self.assertEqual(prev_resp.context["daily_summary"]["count"], 1)
+        self.assertEqual(prev_resp.context["cancelled_payments"], [])
+        self.assertContains(prev_resp, "Aucun paiement annulé pour cette journée.")
+
+    def test_cancelled_payments_section_filters_by_cancelled_at_and_keeps_totals(self):
+        active_patient = Patient.objects.create(
+            last_name="Kaci",
+            first_name="Nadia",
+            phone="0550223344",
+        )
+        archived_patient = Patient.objects.create(
+            last_name="Lounis",
+            first_name="Omar",
+            phone="0550334455",
+            is_archived=True,
+        )
+        yesterday = self.today - timedelta(days=1)
+        tomorrow = self.today + timedelta(days=1)
+
+        # Paiement encaissé aujourd'hui et non annulé (doit rester seul dans les totaux)
+        PerformedAct.objects.create(
+            patient=active_patient,
+            dentist=self.dentist,
+            act_type=self.act_type,
+            price=Decimal("4000.00"),
+        )
+        Payment.objects.create(
+            patient=active_patient,
+            amount=Decimal("1000.00"),
+            method=Payment.Method.CASH,
+            paid_at=self._aware(self.today, 9, 0),
+            received_by=self.secretary,
+        )
+
+        # Paiement encaissé la veille, annulé aujourd'hui (patient actif)
+        cancelled_today_old = Payment.objects.create(
+            patient=active_patient,
+            amount=Decimal("2500.00"),
+            method=Payment.Method.CARD,
+            paid_at=self._aware(yesterday, 10, 15),
+            received_by=self.secretary,
+            cancelled_at=self._aware(self.today, 8, 5),
+            cancelled_by=self.dentist,
+            cancel_reason="Erreur de saisie",
+        )
+
+        # Paiement encaissé et annulé aujourd'hui (patient archivé -> sans lien)
+        cancelled_today_archived = Payment.objects.create(
+            patient=archived_patient,
+            amount=Decimal("3200.00"),
+            method=Payment.Method.OTHER,
+            paid_at=self._aware(self.today, 11, 20),
+            received_by=self.secretary,
+            cancelled_at=self._aware(self.today, 14, 50),
+            cancelled_by=self.dentist,
+            cancel_reason="Remboursement",
+        )
+
+        # Frontières de jour local : veille 23:59 et lendemain 00:00 -> exclus
+        Payment.objects.create(
+            patient=active_patient,
+            amount=Decimal("777.00"),
+            method=Payment.Method.CASH,
+            paid_at=self._aware(self.today, 10, 0),
+            received_by=self.secretary,
+            cancelled_at=self._aware(yesterday, 23, 59),
+            cancelled_by=self.dentist,
+            cancel_reason="Doublon",
+        )
+        Payment.objects.create(
+            patient=active_patient,
+            amount=Decimal("888.00"),
+            method=Payment.Method.CASH,
+            paid_at=self._aware(self.today, 10, 0),
+            received_by=self.secretary,
+            cancelled_at=self._aware(tomorrow, 0, 0),
+            cancelled_by=self.dentist,
+            cancel_reason="Doublon",
+        )
+
+        self.client.force_login(self.secretary)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+
+        # Totaux et créances inchangés
+        self.assertEqual(response.context["daily_summary"]["total"], Decimal("1000.00"))
+        self.assertEqual(response.context["daily_summary"]["count"], 1)
+        self.assertEqual(response.context["total_due"], Decimal("3000.00"))
+
+        cancelled = response.context["cancelled_payments"]
+        self.assertEqual(
+            [p.pk for p in cancelled],
+            [cancelled_today_old.pk, cancelled_today_archived.pk],
+        )
+
+        html = response.content.decode("utf-8")
+        cancelled_html = html.split("Paiements annulés ce jour", 1)[1].split(
+            "Patients avec reste dû", 1
+        )[0]
+        # Colonnes et formats
+        self.assertIn("08:05", cancelled_html)
+        self.assertIn(reverse("patients:detail", args=[active_patient.pk]), cancelled_html)
+        self.assertIn("2500,00 DA", cancelled_html)
+        self.assertIn(f"{yesterday.strftime('%d/%m/%Y')} 10:15", cancelled_html)
+        self.assertIn("Erreur de saisie", cancelled_html)
+        self.assertIn("Amine Benali", cancelled_html)
+
+        self.assertIn("14:50", cancelled_html)
+        self.assertIn("Lounis Omar (archivé)", cancelled_html)
+        self.assertNotIn(reverse("patients:detail", args=[archived_patient.pk]), html)
+        self.assertIn("3200,00 DA", cancelled_html)
+        self.assertIn(f"{self.today.strftime('%d/%m/%Y')} 11:20", cancelled_html)
+        self.assertIn("Remboursement", cancelled_html)
+
+        self.assertNotIn("777,00 DA", cancelled_html)
+        self.assertNotIn("888,00 DA", cancelled_html)
+        self.assertNotIn("1000,00 DA", cancelled_html)
+
+        # Le paiement encaissé la veille mais annulé aujourd'hui ne figure pas dans les annulés d'hier
+        prev_resp = self.client.get(f"{self.url}?date={yesterday.isoformat()}")
+        self.assertEqual(prev_resp.status_code, 200)
+        self.assertNotIn(
+            cancelled_today_old.pk,
+            [p.pk for p in prev_resp.context["cancelled_payments"]],
+        )
 
     def test_invalid_date_falls_back_to_today_without_500(self):
         self.client.force_login(self.dentist)
@@ -801,6 +933,15 @@ class PaymentSummaryTests(TestCase):
                 amount=Decimal("500.00"),
                 method=Payment.Method.CASH,
                 received_by=self.secretary,
+            )
+            Payment.objects.create(
+                patient=patient,
+                amount=Decimal("200.00"),
+                method=Payment.Method.CASH,
+                received_by=self.secretary,
+                cancelled_at=self._aware(self.today, 12, 0),
+                cancelled_by=self.dentist,
+                cancel_reason="Doublon",
             )
 
         create_debtor(1)
