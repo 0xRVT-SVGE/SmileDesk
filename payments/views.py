@@ -16,6 +16,7 @@ from .services import (
     ZERO_AMOUNT,
     cancel_payment,
     create_payment,
+    get_cancelled_payments_for_day,
     get_daily_summary,
     get_patients_with_balance_due,
     parse_summary_date,
@@ -33,6 +34,7 @@ def payment_summary(request):
         )
 
     daily_summary = get_daily_summary(selected_date)
+    cancelled_payments = get_cancelled_payments_for_day(selected_date)
     debtors = get_patients_with_balance_due()
     total_due = sum((row["balance_due"] for row in debtors), ZERO_AMOUNT).quantize(
         ZERO_AMOUNT
@@ -47,6 +49,7 @@ def payment_summary(request):
             "prev_date": selected_date - timedelta(days=1),
             "next_date": selected_date + timedelta(days=1),
             "daily_summary": daily_summary,
+            "cancelled_payments": cancelled_payments,
             "debtors": debtors,
             "total_due": total_due,
         },
