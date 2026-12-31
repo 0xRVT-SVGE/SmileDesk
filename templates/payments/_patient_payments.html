@@ -25,9 +25,7 @@
                             <th>Encaissé par</th>
                             <th class="text-end">Montant</th>
                             <th>Statut</th>
-                            {% if can_cancel_payments %}
-                                <th class="text-end">Actions</th>
-                            {% endif %}
+                            <th class="text-end">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -52,20 +50,20 @@
                                         <span class="badge text-bg-success">Encaissé</span>
                                     {% endif %}
                                 </td>
-                                {% if can_cancel_payments %}
-                                    <td class="text-end text-nowrap">
-                                        {% if not payment.is_cancelled %}
-                                            <button type="button"
-                                                    class="btn btn-outline-danger btn-sm"
-                                                    data-bs-toggle="modal"
-                                                    data-bs-target="#cancelPaymentModal-{{ payment.id }}">
-                                                Annuler
-                                            </button>
-                                        {% else %}
-                                            —
-                                        {% endif %}
-                                    </td>
-                                {% endif %}
+                                <td class="text-end text-nowrap">
+                                    <a href="{% url 'payments:receipt' payment.id %}"
+                                       class="btn btn-outline-secondary btn-sm">
+                                        Reçu
+                                    </a>
+                                    {% if can_cancel_payments and not payment.is_cancelled %}
+                                        <button type="button"
+                                                class="btn btn-outline-danger btn-sm ms-1"
+                                                data-bs-toggle="modal"
+                                                data-bs-target="#cancelPaymentModal-{{ payment.id }}">
+                                            Annuler
+                                        </button>
+                                    {% endif %}
+                                </td>
                             </tr>
                         {% endfor %}
                     </tbody>

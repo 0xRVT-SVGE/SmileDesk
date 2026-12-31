@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
@@ -19,6 +20,7 @@ from .services import (
     get_cancelled_payments_for_day,
     get_daily_summary,
     get_patients_with_balance_due,
+    get_payment_receipt_data,
     parse_summary_date,
 )
 
@@ -87,6 +89,15 @@ def payment_create(request, patient_id):
         "payments/payment_form.html",
         {"form": form, "patient": patient},
     )
+
+
+@role_required(User.Role.DENTIST, User.Role.SECRETARY)
+@require_GET
+def payment_receipt(request, pk):
+    receipt_data = get_payment_receipt_data(pk)
+    if receipt_data is None:
+        raise Http404("Paiement introuvable.")
+    return render(request, "payments/receipt.html", receipt_data)
 
 
 @role_required(User.Role.DENTIST)

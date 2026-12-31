@@ -1004,3 +1004,204 @@ class PaymentSummaryTests(TestCase):
                 for sentinel in (allergy_sentinel, history_sentinel, note_sentinel):
                     self.assertNotIn(sentinel, body)
                     self.assertNotIn(sentinel, ctx_repr)
+
+
+class PaymentReceiptTests(TestCase):
+    def setUp(self):
+        self.dentist = User.objects.create_user(
+            username="dr_receipt",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Nadia",
+            last_name="Amrani",
+        )
+        self.secretary = User.objects.create_user(
+            username="sec_receipt",
+            password="test-password-123!",
+            role=User.Role.SECRETARY,
+            first_name="Salma",
+            last_name="Bensaid",
+        )
+        self.admin_user = User.objects.create_superuser(
+            username="admin_receipt",
+            email="admin_receipt@example.test",
+            password="test-password-123!",
+        )
+        self.act_type = ActType.objects.create(
+            label="Détartrage reçu",
+            default_price=Decimal("4000.00"),
+            is_active=True,
+        )
+        self.patient = Patient.objects.create(
+            last_name="Khelifi",
+            first_name="Amine",
+            phone="0550112233",
+            birth_date=timezone.localdate() - timedelta(days=365 * 30),
+            consent_date=timezone.localdate(),
+            allergies="ALLERGIE_RECU_SECRET_111",
+            medical_history="ANTECEDENT_RECU_SECRET_222",
+        )
+        PerformedAct.objects.create(
+            patient=self.patient,
+            dentist=self.dentist,
+            act_type=self.act_type,
+            price=Decimal("4000.00"),
+            clinical_note="NOTE_CLINIQUE_RECU_SECRET_333",
+        )
+        self.payment = Payment.objects.create(
+            patient=self.patient,
+            amount=Decimal("1500.00"),
+            method=Payment.Method.CARD,
+            received_by=self.secretary,
+            paid_at=timezone.make_aware(
+                datetime.combine(timezone.localdate(), time(10, 15)),
+                timezone.get_current_timezone(),
+            ),
+        )
+        self.url = reverse("payments:receipt", args=[self.payment.pk])
+
+    def test_permissions_and_method_restrictions(self):
+        # Anonyme redirigé vers /login/
+        resp_anon = self.client.get(self.url)
+        self.assertEqual(resp_anon.status_code, 302)
+        self.assertTrue(resp_anon["Location"].startswith(f"{reverse('accounts:login')}?next="))
+
+        # Admin technique sans rôle refusé (403)
+        self.client.force_login(self.admin_user)
+        resp_admin = self.client.get(self.url)
+        self.assertEqual(resp_admin.status_code, 403)
+        self.assertTemplateUsed(resp_admin, "403.html")
+
+        # Dentiste et secrétaire autorisés en GET, refusés en POST (405)
+        for user in (self.dentist, self.secretary):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                self.assertEqual(self.client.get(self.url).status_code, 200)
+                self.assertEqual(self.client.post(self.url).status_code, 405)
+
+    def test_archived_patient_and_missing_payment_return_404(self):
+        self.client.force_login(self.secretary)
+        self.assertEqual(
+            self.client.get(reverse("payments:receipt", args=[999999])).status_code,
+            404,
+        )
+
+        self.patient.is_archived = True
+        self.patient.save(update_fields=["is_archived"])
+        for user in (self.dentist, self.secretary):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_receipt_content_balance_print_and_patient_detail_link(self):
+        self.client.force_login(self.secretary)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "payments/receipt.html")
+
+        html = response.content.decode("utf-8")
+        expected_date = timezone.localtime(self.payment.paid_at).strftime("%d/%m/%Y %H:%M")
+        self.assertIn("Reçu non fiscal", html)
+        self.assertIn(f"N° {self.payment.id}", html)
+        self.assertIn(expected_date, html)
+        self.assertIn(str(self.patient), html)
+        self.assertIn("1500,00 DA" if "1500,00 DA" in html else "1500.00 DA", html)
+        self.assertIn(self.payment.get_method_display(), html)
+        self.assertIn("Salma Bensaid", html)
+        self.assertIn("2500,00 DA" if "2500,00 DA" in html else "2500.00 DA", html)
+        self.assertNotIn("ANNULÉ", html)
+
+        # Navbar masquée à l'impression + bouton Imprimer + script static/js/
+        self.assertRegex(html, r'<nav[^>]*d-print-none[^>]*>')
+        self.assertIn("data-print-receipt", html)
+        self.assertIn("js/print-receipt.js", html)
+
+        # Lien présent dans la fiche patient pour secrétaire et dentiste
+        detail_url = reverse("patients:detail", args=[self.patient.pk])
+        for user in (self.secretary, self.dentist):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                detail_resp = self.client.get(detail_url)
+                self.assertEqual(detail_resp.status_code, 200)
+                detail_html = detail_resp.content.decode("utf-8")
+                self.assertIn(self.url, detail_html)
+                self.assertIn("Reçu", detail_html)
+
+    def test_cancelled_payment_shows_visible_cancelled_banner(self):
+        cancel_payment(
+            payment_id=self.payment.pk,
+            user=self.dentist,
+            reason="Erreur de saisie",
+        )
+        self.client.force_login(self.secretary)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode("utf-8")
+        self.assertIn("ANNULÉ", html)
+        self.assertIn("Erreur de saisie", html)
+        self.assertIn("Nadia Amrani", html)
+        self.assertIn("Reçu non fiscal", html)
+        # Après annulation du paiement, le reste dû actuel revient au total des actes (4000)
+        self.assertEqual(response.context["patient_balance"], Decimal("4000.00"))
+
+    def test_receipt_displays_advance_and_settled_balances(self):
+        # Paiement supplémentaire pour solder exactement (1500 + 2500 = 4000)
+        extra = Payment.objects.create(
+            patient=self.patient,
+            amount=Decimal("2500.00"),
+            method=Payment.Method.CASH,
+            received_by=self.secretary,
+        )
+        self.client.force_login(self.secretary)
+        settled_resp = self.client.get(self.url)
+        self.assertEqual(settled_resp.context["patient_balance"], Decimal("0.00"))
+        self.assertIn("soldé", settled_resp.content.decode("utf-8"))
+
+        # Paiement supplémentaire créant une avance de 500
+        Payment.objects.create(
+            patient=self.patient,
+            amount=Decimal("500.00"),
+            method=Payment.Method.OTHER,
+            received_by=self.dentist,
+        )
+        advance_resp = self.client.get(reverse("payments:receipt", args=[extra.pk]))
+        self.assertEqual(advance_resp.context["patient_balance"], Decimal("-500.00"))
+        self.assertEqual(advance_resp.context["patient_balance_abs"], Decimal("500.00"))
+        advance_html = advance_resp.content.decode("utf-8")
+        self.assertIn("avance", advance_html)
+        self.assertIn("500,00 DA" if "500,00 DA" in advance_html else "500.00 DA", advance_html)
+
+    def test_no_clinical_data_in_sql_context_or_html(self):
+        for user in (self.dentist, self.secretary):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                with CaptureQueriesContext(connection) as ctx:
+                    response = self.client.get(self.url)
+                self.assertEqual(response.status_code, 200)
+
+                sql_text = " ".join(q["sql"] for q in ctx.captured_queries).lower()
+                for forbidden_col in (
+                    "clinical_note",
+                    "allergies",
+                    "medical_history",
+                    "birth_date",
+                    "consent_date",
+                ):
+                    self.assertNotIn(forbidden_col, sql_text)
+
+                body = response.content.decode("utf-8")
+                contexts = (
+                    response.context
+                    if isinstance(response.context, list)
+                    else [response.context]
+                )
+                ctx_repr = " ".join(
+                    repr(c.flatten() if hasattr(c, "flatten") else c) for c in contexts
+                )
+                for sentinel in (
+                    "ALLERGIE_RECU_SECRET_111",
+                    "ANTECEDENT_RECU_SECRET_222",
+                    "NOTE_CLINIQUE_RECU_SECRET_333",
+                ):
+                    self.assertNotIn(sentinel, body)
+                    self.assertNotIn(sentinel, ctx_repr)

@@ -61,6 +61,10 @@ class BaseTemplateTests(SimpleTestCase):
         self.assertNotIn("cdn.jsdelivr.net", html)
         self.assertNotIn("cdnjs.cloudflare.com", html)
 
+    def test_navbar_hidden_when_printing(self):
+        html = self.render_base(AnonymousUser())
+        self.assertRegex(html, r'<nav[^>]*d-print-none[^>]*>')
+
     def test_navbar_active_link_persists_on_subpages(self):
         User = get_user_model()
         user = User(username="testuser", role=User.Role.SECRETARY)

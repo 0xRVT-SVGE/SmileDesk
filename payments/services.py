@@ -230,6 +230,45 @@ def balance(patient) -> Decimal:
     return (acts_total - payments_total).quantize(ZERO_AMOUNT)
 
 
+def get_payment_receipt_data(payment_id: int) -> dict | None:
+    """Retourne un paiement (patient non archivé) et son solde actuel, sans champ clinique."""
+    payment = (
+        Payment.objects.filter(pk=payment_id, patient__is_archived=False)
+        .select_related("patient", "received_by", "cancelled_by")
+        .only(
+            "id",
+            "amount",
+            "method",
+            "paid_at",
+            "cancelled_at",
+            "cancel_reason",
+            "patient__id",
+            "patient__last_name",
+            "patient__first_name",
+            "patient__is_archived",
+            "received_by__id",
+            "received_by__username",
+            "received_by__first_name",
+            "received_by__last_name",
+            "cancelled_by__id",
+            "cancelled_by__username",
+            "cancelled_by__first_name",
+            "cancelled_by__last_name",
+        )
+        .first()
+    )
+    if payment is None:
+        return None
+
+    patient_balance = balance(payment.patient)
+    return {
+        "payment": payment,
+        "patient": payment.patient,
+        "patient_balance": patient_balance,
+        "patient_balance_abs": abs(patient_balance),
+    }
+
+
 def get_patient_payments(patient):
     """Retourne les paiements d'un patient, du plus récent au plus ancien."""
     return (
