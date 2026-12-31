@@ -1,4 +1,5 @@
 import hashlib
+import unicodedata
 
 from django.core.cache import cache
 
@@ -12,7 +13,7 @@ def get_client_ip(request) -> str:
 
 
 def _login_failure_cache_key(username: str, ip: str) -> str:
-    normalized_username = username.strip().lower()
+    normalized_username = unicodedata.normalize("NFKC", username).strip().lower()
     raw = f"{normalized_username}|{ip}".encode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()
     return f"{LOGIN_CACHE_KEY_PREFIX}{digest}"

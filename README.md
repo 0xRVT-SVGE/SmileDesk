@@ -15,9 +15,10 @@ Application web de gestion d'un cabinet dentaire (patients, rendez-vous, actes r
 
 - `accounts` : modèle `User` (rôles `DENTIST` / `SECRETARY`, compte technique admin sans rôle), authentification, décorateur `role_required`, commande `seed_demo`.
 - `patients` : fiches patients, recherche, création, modification et archivage.
-- `appointments` : agenda (vue jour), création, modification et changement de statut des rendez-vous, contrainte anti-chevauchement PostgreSQL.
+- `appointments` : agenda (vues jour et semaine, filtre par dentiste), création, modification et changement de statut des rendez-vous, contrainte anti-chevauchement PostgreSQL.
 - `care` : catalogue des actes (`ActType`, géré dans `/admin/`), actes réalisés (`PerformedAct`) et annulation (notes cliniques réservées au dentiste).
-- `payments` : paiements (`Payment`), annulation et calcul du reste dû (`payments.services.balance`).
+- `payments` : paiements (`Payment`), annulation, calcul du reste dû (`payments.services.balance`) et caisse du jour (`/payments/summary/`).
+- `audit` : journal des actions métier (`AuditLog`), consultable en lecture seule dans `/admin/`.
 
 ## Prérequis
 
@@ -82,6 +83,8 @@ Le projet charge `.env` à la racine via `python-dotenv` (`config/settings.py`).
 - `LoginRequiredMiddleware` exige une connexion sur toutes les pages par défaut (redirection vers `/login/`).
 - Expiration de session : `SESSION_COOKIE_AGE = 1800` (30 minutes), renouvelée à chaque requête (`SESSION_SAVE_EVERY_REQUEST = True`).
 - Déconnexion en `POST` sur `/logout/` vers `/login/`.
+- Après 5 échecs sur `/login/` (même identifiant et même adresse IP), la connexion est refusée pendant 15 minutes (HTTP 429). Le compteur est gardé en mémoire : il repart à zéro au redémarrage du serveur.
+- Chaque utilisateur connecté peut changer son mot de passe sur `/password/`.
 
 ## Compte administrateur (`createsuperuser`)
 
@@ -95,7 +98,8 @@ Un compte créé par `createsuperuser` n'a pas de rôle métier par défaut :
 
 Dans `/admin/`, vous pouvez :
 - créer ou modifier les comptes métier en choisissant leur champ **rôle** (`DENTIST` ou `SECRETARY`) ;
-- gérer le catalogue des types d'actes (`care.ActType`).
+- gérer le catalogue des types d'actes (`care.ActType`) ;
+- consulter le journal d'audit (lecture seule).
 
 Les modèles métier sensibles (`Patient`, `Appointment`, `PerformedAct`, `Payment`) ne sont pas enregistrés dans l'admin.
 
@@ -123,7 +127,6 @@ python manage.py makemigrations --check --dry-run
 python manage.py test
 ```
 
-- La suite compte actuellement **144 tests**.
 - Les tests s'exécutent sur PostgreSQL (notamment pour la contrainte `ExclusionConstraint` avec `btree_gist`). Vérifiez que le service PostgreSQL est démarré et que l'utilisateur configuré dans `.env` peut créer la base de test et l'extension `btree_gist`.
 
 ## Sauvegarde et restauration PostgreSQL
@@ -172,9 +175,9 @@ En cas d'erreur, `--single-transaction` annule l'opération. Vérifiez que la ba
 
 ## Limites connues
 
-- **Agenda** : seule la vue jour (`/appointments/`) est implémentée à ce stade ; la vue semaine (`view=week`) et la revue finale des droits / tests de sécurité restent à faire (voir `docs/STATUS.md`).
+- **Caisse** : annuler un ancien paiement modifie le total du jour où il avait été encaissé.
 - **Exécution PowerShell sous Windows** : la politique d'exécution par défaut bloque les scripts `.ps1` (utiliser `powershell -ExecutionPolicy Bypass -File ...` ou adapter la politique).
-- **Patients archivés** : pas de désarchivage dans le MVP ; un patient archivé renvoie `404` sur sa fiche, ses actes et ses paiements. Ses rendez-vous restent visibles dans l'agenda avec la mention « (archivé) » et sans lien vers la fiche.
+- **Patients archivés** : pas de désarchivage dans le MVP ; un patient archivé renvoie `404` sur sa fiche, ses actes et ses paiements ; s'il lui reste une dette, elle apparaît dans la caisse mais ne peut plus être encaissée. Ses rendez-vous restent visibles dans l'agenda avec la mention « (archivé) » et sans lien vers la fiche.
 - **Conservation des données** : aucune suppression de patient, d'acte réalisé ou de paiement (archivage ou annulation uniquement).
 - **Déploiement** : les fichiers statiques sont servis par `runserver` uniquement lorsque `DEBUG=True` ; aucune configuration de serveur WSGI ni de `collectstatic` de production n'est incluse dans le dépôt.
 - **Hors périmètre MVP** : pas de facture fiscale, pas d'odontogramme graphique, pas de rappels automatiques, pas de mode hors-ligne, pas de portail patient, pas d'arabe/RTL, pas de CNAS, pas de stock, pas de laboratoire, pas d'IA.
