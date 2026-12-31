@@ -1,5 +1,6 @@
 from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
+from urllib.parse import parse_qs, unquote, urlparse
 from zoneinfo import ZoneInfo
 
 from django.contrib import admin
@@ -17,9 +18,11 @@ from .models import Appointment
 from .services import (
     OVERLAP_ERROR_MESSAGE,
     REACTIVATION_OVERLAP_ERROR_MESSAGE,
+    build_whatsapp_reminder_url,
     get_dentists,
     get_upcoming_patient_appointments,
     get_week_bounds,
+    normalize_dz_whatsapp_phone,
 )
 
 ALGIERS = ZoneInfo("Africa/Algiers")
@@ -1522,3 +1525,226 @@ class AppointmentPrefillAndUpcomingTests(TestCase):
         self.assertEqual(result, [sooner_appt, later_appt])
         self.assertNotIn(past_appt, result)
         self.assertNotIn(cancelled_appt, result)
+
+
+class AppointmentWhatsAppTests(TestCase):
+    def setUp(self):
+        self.dentist = User.objects.create_user(
+            username="dr_wa",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Amine",
+            last_name="Benali",
+        )
+        self.secretary = User.objects.create_user(
+            username="sec_wa",
+            password="test-password-123!",
+            role=User.Role.SECRETARY,
+            first_name="Sara",
+            last_name="Khelifi",
+        )
+        self.today = timezone.localdate()
+        self.consent_date = self.today - timedelta(days=10)
+        self.patient = Patient.objects.create(
+            last_name="Mansouri",
+            first_name="Karim",
+            phone="05 50.12-34 56",
+            consent_date=self.consent_date,
+            allergies="Pénicilline",
+            medical_history="Diabète type 2",
+        )
+        self.no_consent_patient = Patient.objects.create(
+            last_name="Bensaid",
+            first_name="Amira",
+            phone="0661223344",
+            consent_date=None,
+        )
+        self.archived_patient = Patient.objects.create(
+            last_name="Zidane",
+            first_name="Nadia",
+            phone="0770112233",
+            consent_date=self.consent_date,
+            is_archived=True,
+        )
+        self.landline_patient = Patient.objects.create(
+            last_name="Haddad",
+            first_name="Omar",
+            phone="021123456",
+            consent_date=self.consent_date,
+        )
+        self.list_url = reverse("appointments:list")
+
+    def _make_appt(
+        self,
+        patient=None,
+        start=None,
+        duration=30,
+        status=Appointment.Status.SCHEDULED,
+        reason="Extraction molaire sensible",
+    ):
+        appt_start = start or (timezone.now() + timedelta(days=1))
+        return Appointment.objects.create(
+            patient=patient or self.patient,
+            dentist=self.dentist,
+            start=appt_start,
+            end=appt_start + timedelta(minutes=duration),
+            reason=reason,
+            status=status,
+            created_by=self.secretary,
+        )
+
+    def test_normalize_dz_whatsapp_phone_valid_cases(self):
+        valid_cases = [
+            ("0550123456", "213550123456"),
+            ("0661 22 33 44", "213661223344"),
+            ("07.70.11.22.33", "213770112233"),
+            ("05-50-12-34-56", "213550123456"),
+            (" 05 50.12-34 56 ", "213550123456"),
+            ("+213550123456", "213550123456"),
+            ("+213 661-22.33 44", "213661223344"),
+            ("+213 7 70 11 22 33", "213770112233"),
+        ]
+        for raw, expected in valid_cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(normalize_dz_whatsapp_phone(raw), expected)
+
+    def test_normalize_dz_whatsapp_phone_invalid_cases(self):
+        invalid_cases = [
+            None,
+            "",
+            "   ",
+            "021123456",
+            "0211234567",
+            "0412345678",
+            "0812345678",
+            "055012345",
+            "05501234567",
+            "00213550123456",
+            "213550123456",
+            "+2130550123456",
+            "+21321123456",
+            "+21355012345",
+            "+33612345678",
+            "05501234ab",
+            "0550/123456",
+            "(05)50123456",
+            "٠٥٥٠١٢٣٤٥٦",
+            "055012345٢",
+            "055012345²",
+        ]
+        for raw in invalid_cases:
+            with self.subTest(raw=raw):
+                self.assertIsNone(normalize_dz_whatsapp_phone(raw))
+
+    def test_build_whatsapp_reminder_url_format_and_privacy(self):
+        now = datetime(2026, 12, 31, 10, 0, tzinfo=ALGIERS)
+        start = datetime(2027, 1, 5, 14, 30, tzinfo=ALGIERS)
+        appt = self._make_appt(start=start, reason="Détartrage et carie 36")
+
+        url = build_whatsapp_reminder_url(appt, now=now)
+        self.assertIsNotNone(url)
+        self.assertTrue(url.startswith("https://wa.me/213550123456?text="))
+
+        parsed = urlparse(url)
+        self.assertEqual(parsed.scheme, "https")
+        self.assertEqual(parsed.netloc, "wa.me")
+        self.assertEqual(parsed.path, "/213550123456")
+
+        text = parse_qs(parsed.query)["text"][0]
+        self.assertIn("05/01/2027", text)
+        self.assertIn("14:30", text)
+        self.assertIn("cabinet dentaire", text)
+        for forbidden in (
+            appt.reason,
+            "Détartrage",
+            "carie",
+            "36",
+            self.patient.allergies,
+            self.patient.medical_history,
+            self.patient.last_name,
+            self.patient.first_name,
+        ):
+            self.assertNotIn(forbidden, unquote(url))
+
+    def test_build_whatsapp_reminder_url_rejects_ineligible_appointments(self):
+        now = datetime(2026, 12, 31, 10, 0, tzinfo=ALGIERS)
+        future = now + timedelta(hours=2)
+
+        # RDV au moment exact de now : accepté (start >= now)
+        exact_now = self._make_appt(start=now)
+        self.assertIsNotNone(build_whatsapp_reminder_url(exact_now, now=now))
+
+        # RDV passé (1 seconde après le début) : refusé
+        self.assertIsNone(
+            build_whatsapp_reminder_url(exact_now, now=now + timedelta(seconds=1))
+        )
+
+        # Statuts autres que SCHEDULED : refusés
+        for status in (
+            Appointment.Status.ARRIVED,
+            Appointment.Status.DONE,
+            Appointment.Status.ABSENT,
+            Appointment.Status.CANCELLED,
+        ):
+            with self.subTest(status=status):
+                appt = self._make_appt(
+                    start=future + timedelta(hours=list(Appointment.Status.values).index(status)),
+                    status=status,
+                )
+                self.assertIsNone(build_whatsapp_reminder_url(appt, now=now))
+
+        # Patient sans consent_date, archivé ou numéro non convertible
+        for idx, ineligible_patient in enumerate(
+            (self.no_consent_patient, self.archived_patient, self.landline_patient)
+        ):
+            with self.subTest(patient=ineligible_patient.last_name):
+                appt = self._make_appt(
+                    patient=ineligible_patient,
+                    start=future + timedelta(days=idx + 1),
+                )
+                self.assertIsNone(build_whatsapp_reminder_url(appt, now=now))
+
+    def test_agenda_day_and_week_render_whatsapp_link_only_when_eligible(self):
+        target_date = self.today + timedelta(days=2)
+        base = timezone.make_aware(
+            datetime.combine(target_date, time(9, 0)),
+            ALGIERS,
+        )
+        eligible = self._make_appt(patient=self.patient, start=base, reason="Rappel OK")
+        self._make_appt(
+            patient=self.no_consent_patient,
+            start=base + timedelta(hours=1),
+            reason="Sans consentement",
+        )
+        self._make_appt(
+            patient=self.archived_patient,
+            start=base + timedelta(hours=2),
+            reason="Archivé",
+        )
+        self._make_appt(
+            patient=self.landline_patient,
+            start=base + timedelta(hours=3),
+            reason="Numéro fixe",
+        )
+        self._make_appt(
+            patient=self.patient,
+            start=base + timedelta(hours=4),
+            status=Appointment.Status.ARRIVED,
+            reason="Déjà arrivé",
+        )
+        expected_url = build_whatsapp_reminder_url(eligible)
+
+        self.client.force_login(self.secretary)
+        for view_mode in ("day", "week"):
+            with self.subTest(view=view_mode):
+                response = self.client.get(
+                    self.list_url,
+                    {"view": view_mode, "date": target_date.isoformat()},
+                )
+                self.assertEqual(response.status_code, 200)
+                content = response.content.decode()
+                self.assertEqual(content.count("https://wa.me/"), 1)
+                self.assertContains(response, f'href="{expected_url}"')
+                self.assertContains(response, 'target="_blank"')
+                self.assertContains(response, 'rel="noopener noreferrer"')
+                self.assertContains(response, "WhatsApp")

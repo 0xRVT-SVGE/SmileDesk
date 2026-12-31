@@ -1,4 +1,6 @@
 from datetime import date, datetime, time, timedelta
+import re
+from urllib.parse import quote
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -21,6 +23,9 @@ MIN_AGENDA_YEAR = 2000
 MAX_AGENDA_YEAR = 2100
 MAX_BIGINT_ID = 9_223_372_036_854_775_807
 DEFAULT_APPOINTMENT_START_TIME = time(9, 0)
+_WHATSAPP_STRIP_RE = re.compile(r"[ .-]+")
+_DZ_LOCAL_MOBILE_RE = re.compile(r"0([567][0-9]{8})")
+_DZ_INTL_MOBILE_RE = re.compile(r"\+213([567][0-9]{8})")
 
 
 def _is_overlap_integrity_error(exc: IntegrityError) -> bool:
@@ -131,6 +136,48 @@ def get_week_appointments(
         }
         for day_date, day_appointments in grouped.items()
     ]
+
+
+def normalize_dz_whatsapp_phone(phone: str | None) -> str | None:
+    """Convertit un mobile algérien (0[567]... ou +213[567]...) au format wa.me 213XXXXXXXXX."""
+    if not phone:
+        return None
+
+    cleaned = _WHATSAPP_STRIP_RE.sub("", phone.strip())
+    match = _DZ_LOCAL_MOBILE_RE.fullmatch(cleaned) or _DZ_INTL_MOBILE_RE.fullmatch(
+        cleaned
+    )
+    if not match:
+        return None
+    return f"213{match.group(1)}"
+
+
+def build_whatsapp_reminder_url(
+    appointment: Appointment,
+    now: datetime | None = None,
+) -> str | None:
+    """Construit le lien wa.me de rappel si toutes les conditions sont réunies, sinon None."""
+    if appointment.status != Appointment.Status.SCHEDULED:
+        return None
+
+    current_time = timezone.now() if now is None else now
+    if appointment.start is None or appointment.start < current_time:
+        return None
+
+    patient = appointment.patient
+    if patient.is_archived or patient.consent_date is None:
+        return None
+
+    wa_number = normalize_dz_whatsapp_phone(patient.phone)
+    if wa_number is None:
+        return None
+
+    local_start = timezone.localtime(appointment.start)
+    message = (
+        "Bonjour, nous vous rappelons votre rendez-vous au cabinet dentaire "
+        f"le {local_start.strftime('%d/%m/%Y')} à {local_start.strftime('%H:%M')}."
+    )
+    return f"https://wa.me/{wa_number}?text={quote(message, safe='')}"
 
 
 def get_upcoming_patient_appointments(patient: Patient):
