@@ -1,0 +1,3 @@
+html[data-bs-theme="dark"] .navbar {
+    --bs-dark-rgb: 22, 26, 29;
+}

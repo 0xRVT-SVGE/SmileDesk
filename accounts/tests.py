@@ -118,6 +118,14 @@ class AuthenticationAndHomeTests(TestCase):
         self.assertTemplateUsed(response, "accounts/login.html")
         self.assertContains(response, "csrfmiddlewaretoken")
         self.assertContains(response, "Se connecter")
+        html = response.content.decode()
+        head = html.split("</head>", 1)[0]
+        script_tag = '<script src="/static/js/theme.js"></script>'
+        self.assertIn(script_tag, head)
+        self.assertNotIn("defer", head)
+        self.assertLess(head.index(script_tag), head.index("<style>"))
+        self.assertIn('html[data-bs-theme="dark"]', head)
+        self.assertIn("color-scheme: dark;", head)
 
     def test_login_post_valid_authenticates_and_redirects(self):
         response = self.client.post(
@@ -165,6 +173,14 @@ class AuthenticationAndHomeTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertTemplateUsed(response, "403.html")
         self.assertContains(response, "Accès refusé", status_code=403)
+        html = response.content.decode()
+        head = html.split("</head>", 1)[0]
+        script_tag = '<script src="/static/js/theme.js"></script>'
+        self.assertIn(script_tag, head)
+        self.assertNotIn("defer", head)
+        self.assertLess(head.index(script_tag), head.index("<style>"))
+        self.assertIn('html[data-bs-theme="dark"]', head)
+        self.assertIn("color-scheme: dark;", head)
 
     def test_logout_post_logs_out_and_redirects_to_login(self):
         self.client.force_login(self.dentist)

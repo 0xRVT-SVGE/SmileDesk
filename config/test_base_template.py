@@ -65,6 +65,34 @@ class BaseTemplateTests(SimpleTestCase):
         html = self.render_base(AnonymousUser())
         self.assertRegex(html, r'<nav[^>]*d-print-none[^>]*>')
 
+    def test_theme_js_loaded_in_head_before_css_without_defer(self):
+        html = self.render_base(AnonymousUser())
+        head = html.split("</head>", 1)[0]
+        script_tag = '<script src="/static/js/theme.js"></script>'
+        css_href = "/static/vendor/bootstrap/css/bootstrap.min.css"
+        theme_css_href = "/static/css/theme.css"
+
+        self.assertIn(script_tag, head)
+        self.assertNotIn("defer", head)
+        self.assertLess(head.index(script_tag), head.index(css_href))
+        self.assertIn(theme_css_href, head)
+        self.assertLess(head.index(css_href), head.index(theme_css_href))
+
+    def test_theme_toggle_button_for_authenticated_user_only(self):
+        anon_html = self.render_base(AnonymousUser())
+        self.assertNotIn("data-theme-toggle", anon_html)
+
+        User = get_user_model()
+        user = User(username="testuser", role=User.Role.SECRETARY)
+        auth_html = self.render_base(user)
+
+        self.assertRegex(
+            auth_html,
+            r'<button[^>]*type="button"[^>]*data-theme-toggle[^>]*'
+            r'aria-label="[^"]+"[^>]*aria-pressed="false"[^>]*>',
+        )
+        self.assertIn("border-bottom border-secondary", auth_html)
+
     def test_navbar_active_link_persists_on_subpages(self):
         User = get_user_model()
         user = User(username="testuser", role=User.Role.SECRETARY)

@@ -1,4 +1,4 @@
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark d-print-none">
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark border-bottom border-secondary d-print-none">
     <div class="container">
 
         <a class="navbar-brand" href="/">SmileDesk</a>
@@ -57,6 +57,17 @@
            href="{% url 'accounts:password_change' %}">
             Mot de passe
         </a>
+    </li>
+
+    <!-- Thème clair/sombre -->
+    <li class="nav-item d-flex align-items-center me-lg-2 my-1 my-lg-0">
+        <button type="button"
+                class="btn btn-outline-light btn-sm"
+                data-theme-toggle
+                aria-label="Activer le mode sombre"
+                aria-pressed="false">
+            Mode sombre
+        </button>
     </li>
 
     <!-- Déconnexion -->

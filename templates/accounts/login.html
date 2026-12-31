@@ -1,9 +1,11 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Connexion — SmileDesk</title>
+  <script src="{% static 'js/theme.js' %}"></script>
   <style>
     body {
       margin: 0;
@@ -83,6 +85,39 @@
     }
     button:hover {
       background-color: #0b5ed7;
+    }
+    html[data-bs-theme="dark"] {
+      color-scheme: dark;
+    }
+    html[data-bs-theme="dark"] body {
+      background-color: #121518;
+      color: #e5e7eb;
+    }
+    html[data-bs-theme="dark"] .card {
+      background-color: #1f2429;
+      border: 1px solid #374151;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    }
+    html[data-bs-theme="dark"] .subtitle {
+      color: #9ca3af;
+    }
+    html[data-bs-theme="dark"] input[type="text"],
+    html[data-bs-theme="dark"] input[type="password"] {
+      background-color: #161a1d;
+      color: #f3f4f6;
+      border-color: #4b5563;
+    }
+    html[data-bs-theme="dark"] input[type="text"]:focus,
+    html[data-bs-theme="dark"] input[type="password"]:focus {
+      border-color: #3d8bfd;
+    }
+    html[data-bs-theme="dark"] .error-list {
+      background-color: #2c0b0e;
+      border-color: #842029;
+      color: #ea868f;
+    }
+    html[data-bs-theme="dark"] .field-error {
+      color: #ea868f;
     }
   </style>
 </head>

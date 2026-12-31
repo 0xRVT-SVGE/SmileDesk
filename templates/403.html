@@ -1,9 +1,11 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Accès refusé — SmileDesk</title>
+  <script src="{% static 'js/theme.js' %}"></script>
   <style>
     body {
       margin: 0;
@@ -64,6 +66,32 @@
     }
     button:hover {
       background-color: #f9fafb;
+    }
+    html[data-bs-theme="dark"] {
+      color-scheme: dark;
+    }
+    html[data-bs-theme="dark"] body {
+      background-color: #121518;
+      color: #e5e7eb;
+    }
+    html[data-bs-theme="dark"] .card {
+      background-color: #1f2429;
+      border: 1px solid #374151;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    }
+    html[data-bs-theme="dark"] h1 {
+      color: #ea868f;
+    }
+    html[data-bs-theme="dark"] p {
+      color: #9ca3af;
+    }
+    html[data-bs-theme="dark"] button {
+      background-color: #2b3035;
+      border-color: #4b5563;
+      color: #e5e7eb;
+    }
+    html[data-bs-theme="dark"] button:hover {
+      background-color: #374151;
     }
   </style>
 </head>
