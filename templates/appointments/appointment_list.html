@@ -90,7 +90,7 @@
         {% for day in week_days %}
             <div class="col-12 col-md-6 col-xl">
                 <div class="card h-100 overflow-hidden {% if day.is_today %}border-primary{% endif %}">
-                    <div class="card-header py-2 px-2 {% if day.is_today %}bg-primary text-white{% else %}bg-light{% endif %}">
+                    <div class="card-header py-2 px-2 {% if day.is_today %}bg-primary text-white{% else %}bg-body-tertiary{% endif %}">
                         <a href="{% url 'appointments:list' %}?view=day&amp;date={{ day.date|date:'Y-m-d' }}{% if selected_dentist_id %}&amp;dentist={{ selected_dentist_id }}{% endif %}"
                            class="text-decoration-none fw-semibold small {% if day.is_today %}text-white{% else %}text-body{% endif %}">
                             {{ day.date|date:"l d/m"|capfirst }}

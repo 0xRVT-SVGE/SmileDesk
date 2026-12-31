@@ -7,9 +7,14 @@
 
     <title>{% block title %}SmileDesk{% endblock %}</title>
 
+    <!-- Thème clair/sombre appliqué avant le CSS pour éviter tout flash -->
+    <script src="{% static 'js/theme.js' %}"></script>
+
     <!-- Bootstrap CSS local -->
     <link rel="stylesheet"
           href="{% static 'vendor/bootstrap/css/bootstrap.min.css' %}">
+    <link rel="stylesheet"
+          href="{% static 'css/theme.css' %}">
 </head>
 
 <body>
