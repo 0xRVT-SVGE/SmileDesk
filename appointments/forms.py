@@ -8,6 +8,11 @@ from patients.models import Patient
 
 from .models import Appointment
 from .services import (
+    AGENDA_FORBIDDEN_TARGET_STATUS_MESSAGE,
+    AGENDA_LOCKED_STATUSES,
+    AGENDA_STATUS_CHOICES,
+    FLOW_TARGET_STATUS_CHOICES,
+    INVALID_TRANSITION_MESSAGE,
     MAX_AGENDA_YEAR,
     MIN_AGENDA_YEAR,
     OVERLAP_ERROR_MESSAGE,
@@ -149,6 +154,20 @@ class AppointmentForm(forms.ModelForm):
 class AppointmentStatusForm(forms.Form):
     status = forms.ChoiceField(
         label="Statut",
-        choices=Appointment.Status.choices,
+        choices=AGENDA_STATUS_CHOICES,
         error_messages={"invalid_choice": "Statut de rendez-vous invalide."},
+    )
+
+    def clean_status(self):
+        value = self.cleaned_data.get("status")
+        if value in AGENDA_LOCKED_STATUSES:
+            raise forms.ValidationError(AGENDA_FORBIDDEN_TARGET_STATUS_MESSAGE)
+        return value
+
+
+class AppointmentTransitionForm(forms.Form):
+    status = forms.ChoiceField(
+        label="Statut",
+        choices=FLOW_TARGET_STATUS_CHOICES,
+        error_messages={"invalid_choice": INVALID_TRANSITION_MESSAGE},
     )

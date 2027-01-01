@@ -11,8 +11,9 @@
 | `payments` | paiements, reste dû | accounts, patients, care, audit |
 
 Deux exceptions : la vue de la fiche patient assemble les rendez-vous
-(`appointments`), les actes (`care`) et les paiements (`payments`) ; la
-commande `seed_demo` (dans `accounts`) utilise toutes les apps.
+(`appointments`), les actes (`care`) et les paiements (`payments`) ; la vue
+`/dashboard/` (dans `appointments`) lit `payments.services` (« Encaissé aujourd'hui »
+et reste dû) ; la commande `seed_demo` (dans `accounts`) utilise toutes les apps.
 
 Couches : `models.py` (données), `forms.py` (validation), `services.py` (règles métier),
 `views.py` (droits et enchaînement), templates (affichage).
@@ -38,7 +39,33 @@ Couches : `models.py` (données), `forms.py` (validation), `services.py` (règle
 \* obligatoire. Toutes les clés étrangères : `on_delete=PROTECT`.
 
 ## Règles
-- Statuts RDV : `SCHEDULED`, `ARRIVED`, `DONE`, `ABSENT`, `CANCELLED`. Durée par défaut : 30 min.
+- Statuts RDV : `SCHEDULED`, `ARRIVED`, `IN_TREATMENT` (« En soins »), `AWAITING_PAYMENT`
+  (« Attente de paiement »), `DONE`, `ABSENT`, `CANCELLED`. Durée par défaut : 30 min.
+- Contrainte unique partielle PostgreSQL `appointment_one_in_treatment_per_dentist` :
+  un seul rendez-vous `IN_TREATMENT` par dentiste.
+- Flux cabinet sur `/dashboard/` (`POST /appointments/<id>/transition/`) avec
+  `select_for_update` (ordre constant `User` puis `Appointment` avec `of=("self",)`),
+  audit `APPOINTMENT_STATUS_CHANGED`, refus des transitions invalides et capture
+  d'`IntegrityError` sans erreur 500 :
+  - `SCHEDULED -> ARRIVED` : S uniquement.
+  - `ARRIVED -> IN_TREATMENT` : S ou le dentiste du RDV.
+  - `IN_TREATMENT -> ARRIVED` : S uniquement (« Remettre en attente »).
+  - `IN_TREATMENT -> AWAITING_PAYMENT` : dentiste du RDV uniquement (« Terminer la séance »).
+  - `AWAITING_PAYMENT -> DONE` : S uniquement (« Clôturer »).
+- L'agenda (`/appointments/`, `/appointments/<id>/status/`, `/appointments/<id>/edit/`)
+  ne permet ni de choisir ni de quitter `IN_TREATMENT` et `AWAITING_PAYMENT` (badge seul) ;
+  la modification de ces RDV est refusée.
+- Tableau de bord `/dashboard/` : affiche les RDV du jour plus tout RDV resté
+  `IN_TREATMENT` ou `AWAITING_PAYMENT`, aucune note clinique ni antécédent médical
+  (allergies chargées uniquement pour le dentiste). « Encaissé aujourd'hui » est
+  réservé à la secrétaire (non calculé et absent du contexte pour le dentiste).
+- Retour contextuel `?from=dashboard` : seuls les liens issus de `/dashboard/`
+  (fiche patient, saisie d'acte, encaissement) ajoutent `?from=dashboard`. Seule la
+  valeur exacte `"dashboard"` est acceptée (aucun paramètre `next` ni URL utilisateur,
+  pas de redirection ouverte) et propagée sur la fiche, la saisie/annulation d'acte,
+  la saisie/annulation de paiement et la création de RDV depuis la fiche (erreurs de
+  formulaire et liens « Annuler » inclus). Sans ce paramètre, le comportement par
+  défaut ne change pas.
 - `end > start`. Pas de chevauchement pour un même dentiste (hors annulés) :
   contrôle explicite dans le formulaire (message clair) et `ExclusionConstraint` PostgreSQL
   (extension `btree_gist`, app `django.contrib.postgres`) contre les saisies simultanées.
@@ -73,8 +100,10 @@ D = dentiste, S = secrétaire.
 | `/patients/<id>/archive/` | POST | D, S | |
 | `/patients/<id>/unarchive/` | POST | D, S | 404 si inexistant ou actif |
 | `/appointments/` | GET | D, S | date, view (day/week), dentist |
-| `/appointments/new/`, `/appointments/<id>/edit/` | GET, POST | D, S | patient, dentist, start, durée, reason (`GET /appointments/new/` : `patient`, `date` optionnels) |
-| `/appointments/<id>/status/` | POST | D, S | status |
+| `/dashboard/` | GET | D, S | RDV du jour + `IN_TREATMENT`/`AWAITING_PAYMENT`, encaissé du jour (S seul), allergies (D seul), reste dû (S), aucune note clinique |
+| `/appointments/new/`, `/appointments/<id>/edit/` | GET, POST | D, S | patient, dentist, start, durée, reason (`GET /appointments/new/` : `patient`, `date` optionnels ; édition refusée si `IN_TREATMENT`/`AWAITING_PAYMENT`) |
+| `/appointments/<id>/status/` | POST | D, S | status (hors `IN_TREATMENT`/`AWAITING_PAYMENT`) |
+| `/appointments/<id>/transition/` | POST | D, S | status (transitions et droits stricts du flux cabinet) |
 | `/patients/<id>/acts/new/` | GET, POST | D | act_type, date, tooth, price, clinical_note |
 | `/acts/<id>/cancel/` | POST | D | reason |
 | `/patients/<id>/payments/new/` | GET, POST | D, S | amount, method |

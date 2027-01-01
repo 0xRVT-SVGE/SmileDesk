@@ -5,9 +5,15 @@
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
     <div>
-        <a href="{% url 'patients:list' %}" class="text-decoration-none small">
-            &larr; Retour à la liste des patients
-        </a>
+        {% if from_dashboard %}
+            <a href="{% url 'dashboard' %}" class="text-decoration-none small">
+                &larr; Retour au tableau de bord
+            </a>
+        {% else %}
+            <a href="{% url 'patients:list' %}" class="text-decoration-none small">
+                &larr; Retour à la liste des patients
+            </a>
+        {% endif %}
         <h1 class="h3 mb-0 mt-1">{{ patient }}</h1>
     </div>
     <div class="d-flex gap-2">

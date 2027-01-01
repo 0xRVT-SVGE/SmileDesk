@@ -107,6 +107,10 @@
                                         <span class="badge bg-primary">{{ appointment.get_status_display }}</span>
                                     {% elif appointment.status == "ARRIVED" %}
                                         <span class="badge bg-info text-dark">{{ appointment.get_status_display }}</span>
+                                    {% elif appointment.status == "IN_TREATMENT" %}
+                                        <span class="badge bg-primary-subtle text-primary-emphasis border border-primary">{{ appointment.get_status_display }}</span>
+                                    {% elif appointment.status == "AWAITING_PAYMENT" %}
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning">{{ appointment.get_status_display }}</span>
                                     {% elif appointment.status == "DONE" %}
                                         <span class="badge bg-success">{{ appointment.get_status_display }}</span>
                                     {% elif appointment.status == "ABSENT" %}
@@ -132,10 +136,12 @@
                                     <div class="text-break mt-1">{{ appointment.reason }}</div>
                                 {% endif %}
                                 <div class="mt-2 d-flex flex-wrap gap-1">
-                                    <a href="{% url 'appointments:edit' appointment.pk %}"
-                                       class="btn btn-sm btn-outline-primary py-0 px-2">
-                                        Modifier
-                                    </a>
+                                    {% if not appointment.is_agenda_locked %}
+                                        <a href="{% url 'appointments:edit' appointment.pk %}"
+                                           class="btn btn-sm btn-outline-primary py-0 px-2">
+                                            Modifier
+                                        </a>
+                                    {% endif %}
                                     {% if appointment.whatsapp_url %}
                                         <a href="{{ appointment.whatsapp_url }}"
                                            target="_blank"
@@ -190,6 +196,10 @@
                                 <span class="badge bg-primary">{{ appointment.get_status_display }}</span>
                             {% elif appointment.status == "ARRIVED" %}
                                 <span class="badge bg-info text-dark">{{ appointment.get_status_display }}</span>
+                            {% elif appointment.status == "IN_TREATMENT" %}
+                                <span class="badge bg-primary-subtle text-primary-emphasis border border-primary">{{ appointment.get_status_display }}</span>
+                            {% elif appointment.status == "AWAITING_PAYMENT" %}
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning">{{ appointment.get_status_display }}</span>
                             {% elif appointment.status == "DONE" %}
                                 <span class="badge bg-success">{{ appointment.get_status_display }}</span>
                             {% elif appointment.status == "ABSENT" %}
@@ -199,38 +209,42 @@
                             {% endif %}
                         </td>
                         <td>
-                            <div class="d-flex flex-wrap align-items-center gap-2">
-                                <a href="{% url 'appointments:edit' appointment.pk %}"
-                                   class="btn btn-sm btn-outline-primary">
-                                    Modifier
-                                </a>
-                                {% if appointment.whatsapp_url %}
-                                    <a href="{{ appointment.whatsapp_url }}"
-                                       target="_blank"
-                                       rel="noopener noreferrer"
-                                       class="btn btn-sm btn-outline-success">
-                                        WhatsApp
+                            {% if appointment.is_agenda_locked %}
+                                <span class="text-muted small">Géré depuis le tableau de bord</span>
+                            {% else %}
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <a href="{% url 'appointments:edit' appointment.pk %}"
+                                       class="btn btn-sm btn-outline-primary">
+                                        Modifier
                                     </a>
-                                {% endif %}
-                                <form method="post"
-                                      action="{% url 'appointments:status' appointment.pk %}"
-                                      class="d-flex align-items-center gap-1">
-                                    {% csrf_token %}
-                                    <select name="status"
-                                            class="form-select form-select-sm"
-                                            aria-label="Statut du rendez-vous">
-                                        {% for value, label in status_choices %}
-                                            <option value="{{ value }}"
-                                                    {% if appointment.status == value %}selected{% endif %}>
-                                                {{ label }}
-                                            </option>
-                                        {% endfor %}
-                                    </select>
-                                    <button type="submit" class="btn btn-sm btn-outline-secondary">
-                                        Mettre à jour
-                                    </button>
-                                </form>
-                            </div>
+                                    {% if appointment.whatsapp_url %}
+                                        <a href="{{ appointment.whatsapp_url }}"
+                                           target="_blank"
+                                           rel="noopener noreferrer"
+                                           class="btn btn-sm btn-outline-success">
+                                            WhatsApp
+                                        </a>
+                                    {% endif %}
+                                    <form method="post"
+                                          action="{% url 'appointments:status' appointment.pk %}"
+                                          class="d-flex align-items-center gap-1">
+                                        {% csrf_token %}
+                                        <select name="status"
+                                                class="form-select form-select-sm"
+                                                aria-label="Statut du rendez-vous">
+                                            {% for value, label in status_choices %}
+                                                <option value="{{ value }}"
+                                                        {% if appointment.status == value %}selected{% endif %}>
+                                                    {{ label }}
+                                                </option>
+                                            {% endfor %}
+                                        </select>
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                            Mettre à jour
+                                        </button>
+                                    </form>
+                                </div>
+                            {% endif %}
                         </td>
                     </tr>
                 {% endfor %}

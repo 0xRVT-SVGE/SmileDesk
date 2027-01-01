@@ -1,5 +1,7 @@
 from django.db import transaction
 from django.db.models import Q, QuerySet
+from django.shortcuts import redirect
+from django.urls import reverse
 
 from accounts.models import User
 from audit.models import AuditLog
@@ -7,6 +9,25 @@ from audit.services import log
 
 from .forms import DentistPatientForm, PatientForm
 from .models import Patient
+
+FROM_PARAM = "from"
+FROM_DASHBOARD = "dashboard"
+FROM_DASHBOARD_QUERY = "?from=dashboard"
+
+
+def is_from_dashboard(request) -> bool:
+    """Retourne True uniquement si le paramètre from vaut exactement 'dashboard'."""
+    if request.method == "POST" and FROM_PARAM in request.POST:
+        return request.POST.get(FROM_PARAM) == FROM_DASHBOARD
+    return request.GET.get(FROM_PARAM) == FROM_DASHBOARD
+
+
+def redirect_to_patient_detail(patient_pk: int, from_dashboard: bool):
+    """Redirige vers la fiche patient en conservant ?from=dashboard si demandé."""
+    url = reverse("patients:detail", kwargs={"pk": patient_pk})
+    if from_dashboard:
+        return redirect(f"{url}{FROM_DASHBOARD_QUERY}")
+    return redirect(url)
 
 
 def search_patients(query: str = "") -> QuerySet[Patient]:

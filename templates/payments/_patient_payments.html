@@ -10,7 +10,7 @@
                 <span class="badge text-bg-success">Soldé : 0,00 DA</span>
             {% endif %}
         </div>
-        <a href="{% url 'payments:create' patient.pk %}" class="btn btn-primary btn-sm">
+        <a href="{% url 'payments:create' patient.pk %}{% if from_dashboard %}?from=dashboard{% endif %}" class="btn btn-primary btn-sm">
             Nouveau paiement
         </a>
     </div>
@@ -82,6 +82,9 @@
                                 <div class="modal-content">
                                     <form method="post" action="{% url 'payments:cancel' payment.id %}">
                                         {% csrf_token %}
+                                        {% if from_dashboard %}
+                                            <input type="hidden" name="from" value="dashboard">
+                                        {% endif %}
                                         <div class="modal-header">
                                             <h3 class="modal-title fs-5" id="cancelPaymentModalLabel-{{ payment.id }}">
                                                 Annuler le paiement de {{ payment.amount }} DA

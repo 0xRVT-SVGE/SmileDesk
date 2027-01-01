@@ -22,6 +22,7 @@ class BaseTemplateTests(SimpleTestCase):
         html = self.render_base(AnonymousUser())
 
         self.assertIn("SmileDesk", html)
+        self.assertNotIn("/dashboard/", html)
         self.assertNotIn("/appointments/", html)
         self.assertNotIn("/patients/", html)
         self.assertNotIn("/payments/summary/", html)
@@ -33,6 +34,8 @@ class BaseTemplateTests(SimpleTestCase):
 
         html = self.render_base(user)
 
+        self.assertIn("/dashboard/", html)
+        self.assertIn("Tableau de bord", html)
         self.assertIn("/appointments/", html)
         self.assertIn("/patients/", html)
         self.assertIn("/payments/summary/", html)
@@ -47,6 +50,7 @@ class BaseTemplateTests(SimpleTestCase):
 
         html = self.render_base(user)
 
+        self.assertNotIn("/dashboard/", html)
         self.assertNotIn("/appointments/", html)
         self.assertNotIn("/patients/", html)
         self.assertNotIn("/payments/summary/", html)
@@ -124,6 +128,14 @@ class BaseTemplateTests(SimpleTestCase):
         self.assertRegex(
             html,
             r'class="nav-link active"\s+href="/password/">\s*Mot de passe\s*</a>',
+        )
+
+        request = self.factory.get("/dashboard/")
+        request.user = user
+        html = render_to_string("base.html", request=request)
+        self.assertRegex(
+            html,
+            r'class="nav-link active"\s+href="/dashboard/">Tableau de bord</a>',
         )
 
         request = self.factory.get("/payments/summary/")

@@ -1205,3 +1205,82 @@ class PaymentReceiptTests(TestCase):
                 ):
                     self.assertNotIn(sentinel, body)
                     self.assertNotIn(sentinel, ctx_repr)
+
+
+class PaymentFromDashboardTests(TestCase):
+    def setUp(self):
+        self.dentist = User.objects.create_user(
+            username="dr_pay_dash",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Nadia",
+            last_name="Amrani",
+        )
+        self.secretary = User.objects.create_user(
+            username="sec_pay_dash",
+            password="test-password-123!",
+            role=User.Role.SECRETARY,
+            first_name="Salma",
+            last_name="Bensaid",
+        )
+        self.patient = Patient.objects.create(
+            last_name="Khelifi",
+            first_name="Amine",
+            phone="0550112233",
+        )
+        self.payment = Payment.objects.create(
+            patient=self.patient,
+            amount=Decimal("1000.00"),
+            method=Payment.Method.CASH,
+            received_by=self.secretary,
+        )
+
+    def test_payment_create_and_cancel_preserve_from_dashboard(self):
+        detail_url = reverse("patients:detail", args=[self.patient.pk])
+        create_url = reverse("payments:create", args=[self.patient.pk])
+        self.client.force_login(self.secretary)
+
+        # GET avec ?from=dashboard : champ caché et liens Annuler / Retour
+        get_resp = self.client.get(f"{create_url}?from=dashboard")
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, '<input type="hidden" name="from" value="dashboard">')
+        self.assertContains(get_resp, f'href="{detail_url}?from=dashboard"')
+
+        # Erreur de validation : from=dashboard conservé
+        err_resp = self.client.post(
+            create_url,
+            {"from": "dashboard", "amount": "-5", "method": Payment.Method.CASH},
+        )
+        self.assertEqual(err_resp.status_code, 200)
+        self.assertContains(err_resp, '<input type="hidden" name="from" value="dashboard">')
+        self.assertContains(err_resp, f'href="{detail_url}?from=dashboard"')
+
+        # Création réussie : retour fiche avec ?from=dashboard
+        ok_resp = self.client.post(
+            create_url,
+            {"from": "dashboard", "amount": "500.00", "method": Payment.Method.CARD},
+        )
+        self.assertRedirects(ok_resp, f"{detail_url}?from=dashboard")
+
+        # Annulation de paiement (dentiste) : champ caché visible sur fiche et conservation
+        self.client.force_login(self.dentist)
+        detail_resp = self.client.get(f"{detail_url}?from=dashboard")
+        self.assertContains(detail_resp, '<input type="hidden" name="from" value="dashboard">')
+        cancel_resp = self.client.post(
+            reverse("payments:cancel", args=[self.payment.pk]),
+            {"from": "dashboard", "reason": "Erreur de saisie"},
+        )
+        self.assertRedirects(cancel_resp, f"{detail_url}?from=dashboard")
+
+        # Sans paramètre : comportement par défaut inchangé
+        self.client.force_login(self.secretary)
+        plain_get = self.client.get(create_url)
+        self.assertNotContains(plain_get, 'name="from"')
+        self.assertContains(plain_get, f'href="{detail_url}"')
+
+        # Valeur inconnue ignorée
+        bad_post = self.client.post(
+            create_url,
+            {"from": "https://evil.example", "amount": "200.00", "method": Payment.Method.CASH},
+        )
+        self.assertRedirects(bad_post, detail_url)

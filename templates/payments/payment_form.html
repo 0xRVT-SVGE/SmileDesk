@@ -5,13 +5,16 @@
 {% block content %}
 <div class="row justify-content-center">
     <div class="col-12 col-lg-8">
-        <a href="{% url 'patients:detail' patient.pk %}" class="text-decoration-none small">
+        <a href="{% url 'patients:detail' patient.pk %}{% if from_dashboard %}?from=dashboard{% endif %}" class="text-decoration-none small">
             &larr; Retour à la fiche de {{ patient }}
         </a>
         <h1 class="h3 mb-4 mt-1">Nouveau paiement : {{ patient }}</h1>
 
         <form method="post" novalidate class="card card-body shadow-sm">
             {% csrf_token %}
+            {% if from_dashboard %}
+                <input type="hidden" name="from" value="dashboard">
+            {% endif %}
 
             {% if form.non_field_errors %}
                 <div class="alert alert-danger" role="alert">
@@ -45,7 +48,7 @@
 
             <div class="d-flex gap-2 mt-2">
                 <button type="submit" class="btn btn-primary">Enregistrer</button>
-                <a href="{% url 'patients:detail' patient.pk %}" class="btn btn-outline-secondary">Annuler</a>
+                <a href="{% url 'patients:detail' patient.pk %}{% if from_dashboard %}?from=dashboard{% endif %}" class="btn btn-outline-secondary">Annuler</a>
             </div>
         </form>
     </div>

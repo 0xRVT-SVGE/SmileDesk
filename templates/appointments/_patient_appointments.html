@@ -1,7 +1,7 @@
 <section class="card shadow-sm mb-4">
     <div class="card-header d-flex justify-content-between align-items-center">
         <h2 class="h5 mb-0">Prochains rendez-vous</h2>
-        <a href="{% url 'appointments:create' %}?patient={{ patient.pk }}"
+        <a href="{% url 'appointments:create' %}?patient={{ patient.pk }}{% if from_dashboard %}&amp;from=dashboard{% endif %}"
            class="btn btn-primary btn-sm">
             Nouveau rendez-vous
         </a>
@@ -34,6 +34,10 @@
                                         <span class="badge bg-primary">{{ appointment.get_status_display }}</span>
                                     {% elif appointment.status == "ARRIVED" %}
                                         <span class="badge bg-info text-dark">{{ appointment.get_status_display }}</span>
+                                    {% elif appointment.status == "IN_TREATMENT" %}
+                                        <span class="badge bg-primary-subtle text-primary-emphasis border border-primary">{{ appointment.get_status_display }}</span>
+                                    {% elif appointment.status == "AWAITING_PAYMENT" %}
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning">{{ appointment.get_status_display }}</span>
                                     {% elif appointment.status == "DONE" %}
                                         <span class="badge bg-success">{{ appointment.get_status_display }}</span>
                                     {% elif appointment.status == "ABSENT" %}
@@ -43,10 +47,14 @@
                                     {% endif %}
                                 </td>
                                 <td class="text-end text-nowrap">
-                                    <a href="{% url 'appointments:edit' appointment.pk %}"
-                                       class="btn btn-outline-primary btn-sm">
-                                        Modifier
-                                    </a>
+                                    {% if appointment.status == "IN_TREATMENT" or appointment.status == "AWAITING_PAYMENT" %}
+                                        <span class="text-muted small">—</span>
+                                    {% else %}
+                                        <a href="{% url 'appointments:edit' appointment.pk %}"
+                                           class="btn btn-outline-primary btn-sm">
+                                            Modifier
+                                        </a>
+                                    {% endif %}
                                 </td>
                             </tr>
                         {% endfor %}

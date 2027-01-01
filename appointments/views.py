@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -10,18 +11,27 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from accounts.decorators import role_required
 from accounts.models import User
 
-from .forms import AppointmentForm, AppointmentStatusForm
+from patients.services import is_from_dashboard, redirect_to_patient_detail
+from payments.services import ZERO_AMOUNT, get_daily_summary, get_patient_balances
+
+from .forms import AppointmentForm, AppointmentStatusForm, AppointmentTransitionForm
 from .models import Appointment
 from .services import (
+    AGENDA_FORBIDDEN_TARGET_STATUS_MESSAGE,
+    AGENDA_LOCKED_EDIT_MESSAGE,
+    AGENDA_LOCKED_STATUSES,
+    AGENDA_STATUS_CHOICES,
     build_whatsapp_reminder_url,
     create_appointment,
     get_appointment_initial,
+    get_dashboard_appointments,
     get_day_appointments,
     get_dentists,
     get_week_appointments,
     get_week_bounds,
     parse_agenda_date,
     parse_agenda_view,
+    transition_appointment_status,
     update_appointment,
     update_appointment_status,
 )
@@ -58,7 +68,7 @@ def appointment_list(request):
         "today": today,
         "dentists": dentists,
         "selected_dentist_id": selected_dentist.pk if selected_dentist else None,
-        "status_choices": Appointment.Status.choices,
+        "status_choices": AGENDA_STATUS_CHOICES,
     }
 
     now = timezone.now()
@@ -69,6 +79,9 @@ def appointment_list(request):
             for appointment in day["appointments"]:
                 appointment.whatsapp_url = build_whatsapp_reminder_url(
                     appointment, now=now
+                )
+                appointment.is_agenda_locked = (
+                    appointment.status in AGENDA_LOCKED_STATUSES
                 )
         context.update(
             {
@@ -86,6 +99,9 @@ def appointment_list(request):
             appointment.whatsapp_url = build_whatsapp_reminder_url(
                 appointment, now=now
             )
+            appointment.is_agenda_locked = (
+                appointment.status in AGENDA_LOCKED_STATUSES
+            )
         context.update(
             {
                 "appointments": appointments,
@@ -100,7 +116,15 @@ def appointment_list(request):
 @role_required(User.Role.DENTIST, User.Role.SECRETARY)
 @require_http_methods(["GET", "POST"])
 def appointment_create(request):
+    from_dashboard = is_from_dashboard(request)
     if request.method == "POST":
+        return_patient_id = (
+            get_appointment_initial(
+                raw_patient=request.POST.get("patient") or request.GET.get("patient")
+            ).get("patient")
+            if from_dashboard
+            else None
+        )
         form = AppointmentForm(request.POST)
         if form.is_valid():
             try:
@@ -109,18 +133,26 @@ def appointment_create(request):
                 form.add_error(None, exc)
             else:
                 messages.success(request, "Le rendez-vous a été enregistré.")
+                if from_dashboard and not appointment.patient.is_archived:
+                    return redirect_to_patient_detail(appointment.patient_id, True)
                 return _redirect_to_appointment_day(appointment)
     else:
         initial = get_appointment_initial(
             request.GET.get("patient"),
             request.GET.get("date"),
         )
+        return_patient_id = initial.get("patient") if from_dashboard else None
         form = AppointmentForm(initial=initial)
 
     return render(
         request,
         "appointments/appointment_form.html",
-        {"form": form, "is_edit": False},
+        {
+            "form": form,
+            "is_edit": False,
+            "from_dashboard": from_dashboard,
+            "return_patient_id": return_patient_id,
+        },
     )
 
 
@@ -128,6 +160,9 @@ def appointment_create(request):
 @require_http_methods(["GET", "POST"])
 def appointment_edit(request, pk):
     appointment = get_object_or_404(Appointment, pk=pk)
+    if appointment.status in AGENDA_LOCKED_STATUSES:
+        messages.error(request, AGENDA_LOCKED_EDIT_MESSAGE)
+        return _redirect_to_appointment_day(appointment)
     if request.method == "POST":
         form = AppointmentForm(request.POST, instance=appointment)
         if form.is_valid():
@@ -152,6 +187,19 @@ def appointment_edit(request, pk):
 @require_POST
 def appointment_status(request, pk):
     appointment = get_object_or_404(Appointment, pk=pk)
+    if appointment.status in AGENDA_LOCKED_STATUSES:
+        messages.error(
+            request,
+            "Ce rendez-vous est en soins ou en attente de paiement : "
+            "son statut se gère depuis le tableau de bord.",
+        )
+        return _redirect_to_appointment_day(appointment)
+
+    raw_status = request.POST.get("status", "").strip()
+    if raw_status in AGENDA_LOCKED_STATUSES:
+        messages.error(request, AGENDA_FORBIDDEN_TARGET_STATUS_MESSAGE)
+        return _redirect_to_appointment_day(appointment)
+
     form = AppointmentStatusForm(request.POST)
     if not form.is_valid():
         error_msg = (
@@ -178,3 +226,105 @@ def appointment_status(request, pk):
         )
 
     return _redirect_to_appointment_day(appointment)
+
+
+@role_required(User.Role.DENTIST, User.Role.SECRETARY)
+@require_GET
+def dashboard(request):
+    today = timezone.localdate()
+    appointments = get_dashboard_appointments(today, request.user)
+
+    busy_dentist_ids = {
+        appt.dentist_id
+        for appt in appointments
+        if appt.status == Appointment.Status.IN_TREATMENT
+    }
+    for appt in appointments:
+        appt.dentist_busy = appt.dentist_id in busy_dentist_ids
+
+    context = {
+        "today": today,
+        "is_secretary": request.user.role == User.Role.SECRETARY,
+        "is_dentist": request.user.role == User.Role.DENTIST,
+    }
+
+    if request.user.role == User.Role.SECRETARY:
+        daily_summary = get_daily_summary(today)
+        balances = get_patient_balances(
+            {appt.patient_id for appt in appointments}
+        )
+        for appt in appointments:
+            bal = balances.get(appt.patient_id, ZERO_AMOUNT)
+            appt.balance = bal
+            appt.balance_abs = abs(bal)
+        context.update(
+            {
+                "daily_summary": daily_summary,
+                "appointments": appointments,
+            }
+        )
+    else:
+        own_appointments = [
+            appt for appt in appointments if appt.dentist_id == request.user.pk
+        ]
+        current_appointment = next(
+            (
+                appt
+                for appt in own_appointments
+                if appt.status == Appointment.Status.IN_TREATMENT
+            ),
+            None,
+        )
+        waiting_appointments = [
+            appt
+            for appt in own_appointments
+            if appt.status == Appointment.Status.ARRIVED
+        ]
+        other_appointments = [
+            appt
+            for appt in own_appointments
+            if appt.status
+            not in (Appointment.Status.IN_TREATMENT, Appointment.Status.ARRIVED)
+        ]
+        context.update(
+            {
+                "current_appointment": current_appointment,
+                "waiting_appointments": waiting_appointments,
+                "other_appointments": other_appointments,
+                "has_patient_in_treatment": current_appointment is not None,
+            }
+        )
+
+    return render(request, "appointments/dashboard.html", context)
+
+
+@role_required(User.Role.DENTIST, User.Role.SECRETARY)
+@require_POST
+def appointment_transition(request, pk):
+    form = AppointmentTransitionForm(request.POST)
+    if not form.is_valid():
+        error_msg = (
+            form.errors["status"][0]
+            if "status" in form.errors
+            else "Cette transition de statut n'est pas autorisée."
+        )
+        messages.error(request, error_msg)
+        return redirect("dashboard")
+
+    try:
+        updated = transition_appointment_status(
+            appointment_id=pk,
+            target_status=form.cleaned_data["status"],
+            user=request.user,
+        )
+    except Appointment.DoesNotExist:
+        raise Http404("Rendez-vous introuvable.")
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+    else:
+        messages.success(
+            request,
+            f"Statut mis à jour : {updated.get_status_display()}.",
+        )
+
+    return redirect("dashboard")

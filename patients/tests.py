@@ -1113,3 +1113,42 @@ class PatientDetailAppointmentsTests(PatientViewsBaseTestCase):
             response,
             f'href="{reverse("appointments:create")}?patient={empty_patient.pk}"',
         )
+        self.assertContains(response, "Retour à la liste des patients")
+        self.assertNotContains(response, "Retour au tableau de bord")
+
+    def test_patient_detail_from_dashboard_link_propagation_and_validation(self):
+        patient = Patient.objects.create(
+            last_name="Retour",
+            first_name="Amine",
+            phone="0550777999",
+        )
+        detail_url = reverse("patients:detail", args=[patient.pk])
+
+        # Valeur exacte "dashboard" : lien retour dashboard et sous-liens propagés
+        self.client.force_login(self.dentist)
+        resp = self.client.get(f"{detail_url}?from=dashboard")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, f'href="{reverse("dashboard")}"')
+        self.assertContains(resp, "Retour au tableau de bord")
+        self.assertNotContains(resp, "Retour à la liste des patients")
+        self.assertContains(
+            resp,
+            f'href="{reverse("appointments:create")}?patient={patient.pk}&amp;from=dashboard"',
+        )
+        self.assertContains(
+            resp,
+            f'href="{reverse("care:create", args=[patient.pk])}?from=dashboard"',
+        )
+        self.assertContains(
+            resp,
+            f'href="{reverse("payments:create", args=[patient.pk])}?from=dashboard"',
+        )
+
+        # Valeurs inconnues / URL externe ignorées
+        for bad_from in ("DASHBOARD", "dashboard ", "other", "https://evil.example"):
+            with self.subTest(bad_from=bad_from):
+                bad_resp = self.client.get(f"{detail_url}?from={bad_from}")
+                self.assertEqual(bad_resp.status_code, 200)
+                self.assertContains(bad_resp, "Retour à la liste des patients")
+                self.assertNotContains(bad_resp, "Retour au tableau de bord")
+                self.assertNotContains(bad_resp, "from=dashboard")

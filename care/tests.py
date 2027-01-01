@@ -567,3 +567,73 @@ class PerformedActCancelViewTests(PerformedActViewsBaseTestCase):
         self.assertNotContains(secretary_resp, create_url)
         self.assertNotContains(secretary_resp, cancel_url)
         self.assertNotContains(secretary_resp, "Nouvel acte")
+
+    def test_act_create_and_cancel_preserve_from_dashboard(self):
+        detail_url = reverse("patients:detail", args=[self.patient.pk])
+        create_url = reverse("care:create", args=[self.patient.pk])
+        self.client.force_login(self.dentist)
+
+        # GET avec ?from=dashboard : champ caché et liens Annuler / Retour
+        get_resp = self.client.get(f"{create_url}?from=dashboard")
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, '<input type="hidden" name="from" value="dashboard">')
+        self.assertContains(get_resp, f'href="{detail_url}?from=dashboard"')
+
+        # Erreur de validation : from=dashboard conservé
+        err_resp = self.client.post(
+            create_url,
+            {
+                "from": "dashboard",
+                "act_type": "",
+                "date": date.today().isoformat(),
+                "tooth": "",
+                "price": "",
+                "clinical_note": "",
+            },
+        )
+        self.assertEqual(err_resp.status_code, 200)
+        self.assertContains(err_resp, '<input type="hidden" name="from" value="dashboard">')
+        self.assertContains(err_resp, f'href="{detail_url}?from=dashboard"')
+
+        # Création réussie : redirection vers la fiche avec ?from=dashboard
+        ok_resp = self.client.post(
+            create_url,
+            {
+                "from": "dashboard",
+                "act_type": self.active_act_type.pk,
+                "date": date(2026, 12, 28).isoformat(),
+                "tooth": "11",
+                "price": "4000.00",
+                "clinical_note": "Note retour dashboard",
+            },
+        )
+        self.assertRedirects(ok_resp, f"{detail_url}?from=dashboard")
+
+        # Annulation d'acte : champ caché visible sur la fiche et conservation après POST
+        detail_resp = self.client.get(f"{detail_url}?from=dashboard")
+        self.assertContains(detail_resp, '<input type="hidden" name="from" value="dashboard">')
+        cancel_url = reverse("care:cancel", args=[self.act.pk])
+        cancel_resp = self.client.post(
+            cancel_url,
+            {"from": "dashboard", "reason": "Erreur de saisie"},
+        )
+        self.assertRedirects(cancel_resp, f"{detail_url}?from=dashboard")
+
+        # Sans paramètre : comportement par défaut inchangé
+        plain_get = self.client.get(create_url)
+        self.assertNotContains(plain_get, 'name="from"')
+        self.assertContains(plain_get, f'href="{detail_url}"')
+
+        # Valeur inconnue ignorée
+        bad_post = self.client.post(
+            create_url,
+            {
+                "from": "https://evil.example",
+                "act_type": self.active_act_type.pk,
+                "date": date(2026, 12, 28).isoformat(),
+                "tooth": "12",
+                "price": "4000.00",
+                "clinical_note": "",
+            },
+        )
+        self.assertRedirects(bad_post, detail_url)

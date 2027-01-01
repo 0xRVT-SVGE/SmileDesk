@@ -489,3 +489,82 @@ class AuditLogAdminTests(TestCase):
         self.assertEqual(AuditLog.objects.count(), 1)
         self.entry.refresh_from_db()
         self.assertEqual(self.entry.action, AuditLog.Action.PATIENT_CREATED)
+
+
+class AppointmentWorkflowAuditTests(TestCase):
+    def setUp(self):
+        self.dentist = User.objects.create_user(
+            username="dr_audit_wf",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Nadia",
+            last_name="Amrani",
+        )
+        self.secretary = User.objects.create_user(
+            username="sec_audit_wf",
+            password="test-password-123!",
+            role=User.Role.SECRETARY,
+            first_name="Salma",
+            last_name="Bensaid",
+        )
+        self.patient = Patient.objects.create(
+            last_name="Boudiaf",
+            first_name="Karim",
+            phone="0550112233",
+        )
+        start = timezone.now() + timedelta(hours=1)
+        self.appointment = Appointment.objects.create(
+            patient=self.patient,
+            dentist=self.dentist,
+            start=start,
+            end=start + timedelta(minutes=30),
+            reason="Soin audit",
+            status=Appointment.Status.SCHEDULED,
+            created_by=self.secretary,
+        )
+
+    def test_workflow_transitions_logged_and_refusals_not_logged(self):
+        url = reverse("appointments:transition", args=[self.appointment.pk])
+
+        # Transition invalide -> aucun log
+        self.client.force_login(self.secretary)
+        self.client.post(url, {"status": Appointment.Status.DONE})
+        self.assertEqual(
+            AuditLog.objects.filter(
+                action=AuditLog.Action.APPOINTMENT_STATUS_CHANGED
+            ).count(),
+            0,
+        )
+
+        # Flux complet : S -> ARRIVED -> IN_TREATMENT -> ARRIVED -> IN_TREATMENT (D) -> AWAITING_PAYMENT (D) -> DONE (S)
+        steps = [
+            (self.secretary, Appointment.Status.ARRIVED),
+            (self.secretary, Appointment.Status.IN_TREATMENT),
+            (self.secretary, Appointment.Status.ARRIVED),
+            (self.dentist, Appointment.Status.IN_TREATMENT),
+            (self.dentist, Appointment.Status.AWAITING_PAYMENT),
+            (self.secretary, Appointment.Status.DONE),
+        ]
+        for expected_count, (actor, target_status) in enumerate(steps, start=1):
+            with self.subTest(actor=actor.username, status=target_status):
+                self.client.force_login(actor)
+                response = self.client.post(url, {"status": target_status})
+                self.assertEqual(response.status_code, 302)
+                logs = AuditLog.objects.filter(
+                    action=AuditLog.Action.APPOINTMENT_STATUS_CHANGED,
+                    object_type=AuditLog.ObjectType.APPOINTMENT,
+                    object_id=self.appointment.pk,
+                ).order_by("-id")
+                self.assertEqual(logs.count(), expected_count)
+                self.assertEqual(logs.first().user, actor)
+
+        # Transition refusée (403) -> aucun nouveau log
+        self.client.force_login(self.dentist)
+        forbidden = self.client.post(url, {"status": Appointment.Status.DONE})
+        self.assertEqual(forbidden.status_code, 403)
+        self.assertEqual(
+            AuditLog.objects.filter(
+                action=AuditLog.Action.APPOINTMENT_STATUS_CHANGED
+            ).count(),
+            len(steps),
+        )

@@ -1983,3 +1983,629 @@ class AppointmentPastDateValidationTests(TestCase):
                     self.assertNotIn(
                         "start", get_appointment_initial(raw_date="2026-12-31")
                     )
+
+
+class DashboardAndWorkflowTests(TestCase):
+    def setUp(self):
+        from decimal import Decimal
+        from care.models import ActType, PerformedAct
+        from payments.models import Payment
+
+        self.Decimal = Decimal
+        self.ActType = ActType
+        self.PerformedAct = PerformedAct
+        self.Payment = Payment
+
+        self.dentist_a = User.objects.create_user(
+            username="dr_wf_a",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Amine",
+            last_name="Benali",
+        )
+        self.dentist_b = User.objects.create_user(
+            username="dr_wf_b",
+            password="test-password-123!",
+            role=User.Role.DENTIST,
+            first_name="Lina",
+            last_name="Toumi",
+        )
+        self.secretary = User.objects.create_user(
+            username="sec_wf",
+            password="test-password-123!",
+            role=User.Role.SECRETARY,
+            first_name="Sara",
+            last_name="Khelifi",
+        )
+        self.admin_user = User.objects.create_superuser(
+            username="admin_wf",
+            email="admin_wf@example.test",
+            password="test-password-123!",
+        )
+
+        self.patient_allergy = Patient.objects.create(
+            last_name="Mansouri",
+            first_name="Karim",
+            phone="0550112233",
+            allergies="Allergie pénicilline",
+            medical_history="ANTECEDENT_SECRET_WF",
+        )
+        self.patient_two = Patient.objects.create(
+            last_name="Boudiaf",
+            first_name="Nadia",
+            phone="0660112233",
+        )
+        self.archived_patient = Patient.objects.create(
+            last_name="ArchiveWF",
+            first_name="Yanis",
+            phone="0770112233",
+            is_archived=True,
+        )
+
+        self.act_type = ActType.objects.create(
+            label="Détartrage WF",
+            default_price=Decimal("4000.00"),
+            is_active=True,
+        )
+        self.today = timezone.localdate()
+        self.tz = timezone.get_current_timezone()
+        PerformedAct.objects.create(
+            patient=self.patient_allergy,
+            dentist=self.dentist_a,
+            act_type=self.act_type,
+            date=self.today,
+            price=Decimal("4000.00"),
+            clinical_note="NOTE_CLINIQUE_DASHBOARD_SECRET",
+        )
+        Payment.objects.create(
+            patient=self.patient_allergy,
+            amount=Decimal("1500.00"),
+            method=Payment.Method.CASH,
+            received_by=self.secretary,
+        )
+        # Paiement annulé : exclu de "Encaissé aujourd'hui"
+        Payment.objects.create(
+            patient=self.patient_allergy,
+            amount=Decimal("900.00"),
+            method=Payment.Method.CARD,
+            received_by=self.secretary,
+            cancelled_at=timezone.now(),
+            cancelled_by=self.dentist_a,
+            cancel_reason="Erreur de saisie",
+        )
+        # Avance pour patient_two
+        Payment.objects.create(
+            patient=self.patient_two,
+            amount=Decimal("500.00"),
+            method=Payment.Method.CASH,
+            received_by=self.secretary,
+        )
+
+        self.dashboard_url = reverse("dashboard")
+
+    def _make_today_appt(
+        self, *, dentist=None, patient=None, hour=9, minute=0, status=Appointment.Status.SCHEDULED, day_offset=0, reason="Consultation"
+    ):
+        target_day = self.today + timedelta(days=day_offset)
+        start = timezone.make_aware(
+            datetime.combine(target_day, time(hour, minute)),
+            self.tz,
+        )
+        return Appointment.objects.create(
+            patient=patient or self.patient_allergy,
+            dentist=dentist or self.dentist_a,
+            start=start,
+            end=start + timedelta(minutes=30),
+            reason=reason,
+            status=status,
+            created_by=self.secretary,
+        )
+
+    def test_db_partial_unique_constraint_allows_one_in_treatment_per_dentist(self):
+        self._make_today_appt(
+            dentist=self.dentist_a,
+            hour=9,
+            status=Appointment.Status.IN_TREATMENT,
+        )
+        # Autre dentiste : autorisé simultanément
+        self._make_today_appt(
+            dentist=self.dentist_b,
+            hour=9,
+            status=Appointment.Status.IN_TREATMENT,
+        )
+        # Même dentiste : bloqué par la contrainte unique partielle
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                self._make_today_appt(
+                    dentist=self.dentist_a,
+                    hour=10,
+                    status=Appointment.Status.IN_TREATMENT,
+                )
+
+    def test_workflow_full_flow_and_permissions(self):
+        appt = self._make_today_appt(dentist=self.dentist_a, hour=9)
+        url = reverse("appointments:transition", args=[appt.pk])
+
+        # GET refusé (405)
+        self.client.force_login(self.secretary)
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+        # Dentiste ne peut pas marquer Arrivé
+        self.client.force_login(self.dentist_a)
+        self.assertEqual(
+            self.client.post(url, {"status": Appointment.Status.ARRIVED}).status_code,
+            403,
+        )
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.SCHEDULED)
+
+        # Secrétaire marque Arrivé
+        self.client.force_login(self.secretary)
+        resp = self.client.post(url, {"status": Appointment.Status.ARRIVED}, follow=True)
+        self.assertRedirects(resp, self.dashboard_url)
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.ARRIVED)
+
+        # Autre dentiste ne peut pas faire entrer
+        self.client.force_login(self.dentist_b)
+        self.assertEqual(
+            self.client.post(
+                url, {"status": Appointment.Status.IN_TREATMENT}
+            ).status_code,
+            403,
+        )
+
+        # Secrétaire fait entrer, puis remet en attente
+        self.client.force_login(self.secretary)
+        self.client.post(url, {"status": Appointment.Status.IN_TREATMENT})
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.IN_TREATMENT)
+
+        # Dentiste ne peut pas remettre en attente
+        self.client.force_login(self.dentist_a)
+        self.assertEqual(
+            self.client.post(url, {"status": Appointment.Status.ARRIVED}).status_code,
+            403,
+        )
+
+        self.client.force_login(self.secretary)
+        self.client.post(url, {"status": Appointment.Status.ARRIVED})
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.ARRIVED)
+
+        # Dentiste du RDV fait entrer
+        self.client.force_login(self.dentist_a)
+        self.client.post(url, {"status": Appointment.Status.IN_TREATMENT})
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.IN_TREATMENT)
+
+        # Secrétaire et autre dentiste ne peuvent pas terminer la séance
+        self.client.force_login(self.secretary)
+        self.assertEqual(
+            self.client.post(
+                url, {"status": Appointment.Status.AWAITING_PAYMENT}
+            ).status_code,
+            403,
+        )
+        self.client.force_login(self.dentist_b)
+        self.assertEqual(
+            self.client.post(
+                url, {"status": Appointment.Status.AWAITING_PAYMENT}
+            ).status_code,
+            403,
+        )
+
+        # Dentiste du RDV termine la séance
+        self.client.force_login(self.dentist_a)
+        self.client.post(url, {"status": Appointment.Status.AWAITING_PAYMENT})
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.AWAITING_PAYMENT)
+
+        # Dentiste ne peut pas clôturer
+        self.assertEqual(
+            self.client.post(url, {"status": Appointment.Status.DONE}).status_code,
+            403,
+        )
+
+        # Secrétaire clôture
+        self.client.force_login(self.secretary)
+        self.client.post(url, {"status": Appointment.Status.DONE})
+        appt.refresh_from_db()
+        self.assertEqual(appt.status, Appointment.Status.DONE)
+
+    def test_invalid_transitions_are_refused(self):
+        from django.utils.html import escape
+        from .services import INVALID_TRANSITION_MESSAGE
+
+        scheduled = self._make_today_appt(dentist=self.dentist_a, hour=9)
+        arrived = self._make_today_appt(
+            dentist=self.dentist_a, hour=10, status=Appointment.Status.ARRIVED
+        )
+        done = self._make_today_appt(
+            dentist=self.dentist_a, hour=11, status=Appointment.Status.DONE
+        )
+        cancelled = self._make_today_appt(
+            dentist=self.dentist_a, hour=12, status=Appointment.Status.CANCELLED
+        )
+
+        cases = [
+            (self.secretary, scheduled, Appointment.Status.IN_TREATMENT),
+            (self.secretary, scheduled, Appointment.Status.DONE),
+            (self.secretary, arrived, Appointment.Status.DONE),
+            (self.secretary, done, Appointment.Status.ARRIVED),
+            (self.secretary, cancelled, Appointment.Status.ARRIVED),
+            (self.secretary, scheduled, "INCONNU"),
+        ]
+        for actor, appt, target in cases:
+            with self.subTest(current=appt.status, target=target):
+                original_status = appt.status
+                self.client.force_login(actor)
+                resp = self.client.post(
+                    reverse("appointments:transition", args=[appt.pk]),
+                    {"status": target},
+                    follow=True,
+                )
+                self.assertRedirects(resp, self.dashboard_url)
+                self.assertContains(resp, escape(INVALID_TRANSITION_MESSAGE))
+                appt.refresh_from_db()
+                self.assertEqual(appt.status, original_status)
+
+    def test_second_in_treatment_refused_cleanly_including_integrity_error(self):
+        from .services import IN_TREATMENT_CONFLICT_MESSAGE
+
+        self._make_today_appt(
+            dentist=self.dentist_a,
+            hour=9,
+            status=Appointment.Status.IN_TREATMENT,
+        )
+        waiting = self._make_today_appt(
+            dentist=self.dentist_a,
+            hour=10,
+            status=Appointment.Status.ARRIVED,
+        )
+        url = reverse("appointments:transition", args=[waiting.pk])
+
+        # Refus par pré-vérification
+        self.client.force_login(self.secretary)
+        resp = self.client.post(
+            url, {"status": Appointment.Status.IN_TREATMENT}, follow=True
+        )
+        self.assertRedirects(resp, self.dashboard_url)
+        self.assertContains(resp, IN_TREATMENT_CONFLICT_MESSAGE)
+        waiting.refresh_from_db()
+        self.assertEqual(waiting.status, Appointment.Status.ARRIVED)
+
+        # Simulation IntegrityError concurrente (dentist_b sans conflit préalable)
+        waiting_b = self._make_today_appt(
+            dentist=self.dentist_b,
+            hour=10,
+            status=Appointment.Status.ARRIVED,
+        )
+        url_b = reverse("appointments:transition", args=[waiting_b.pk])
+        with patch.object(
+            Appointment,
+            "save",
+            side_effect=IntegrityError("appointment_one_in_treatment_per_dentist"),
+        ):
+            with transaction.atomic():
+                resp_b = self.client.post(
+                    url_b,
+                    {"status": Appointment.Status.IN_TREATMENT},
+                    follow=True,
+                )
+        self.assertRedirects(resp_b, self.dashboard_url)
+        self.assertContains(resp_b, IN_TREATMENT_CONFLICT_MESSAGE)
+        waiting_b.refresh_from_db()
+        self.assertEqual(waiting_b.status, Appointment.Status.ARRIVED)
+
+    def test_agenda_locks_in_treatment_and_awaiting_payment(self):
+        from django.utils.html import escape
+        from .services import (
+            AGENDA_FORBIDDEN_TARGET_STATUS_MESSAGE,
+            AGENDA_LOCKED_EDIT_MESSAGE,
+            AGENDA_LOCKED_STATUS_MESSAGE,
+            update_appointment_status,
+        )
+
+        scheduled = self._make_today_appt(dentist=self.dentist_a, hour=9)
+        in_tx = self._make_today_appt(
+            dentist=self.dentist_a,
+            hour=10,
+            status=Appointment.Status.IN_TREATMENT,
+            reason="En soins agenda",
+        )
+        awaiting = self._make_today_appt(
+            dentist=self.dentist_a,
+            hour=11,
+            status=Appointment.Status.AWAITING_PAYMENT,
+            reason="Attente paiement agenda",
+        )
+
+        self.client.force_login(self.secretary)
+        # Vue jour : badge seul pour IN_TREATMENT et AWAITING_PAYMENT, options absentes du select
+        day_resp = self.client.get(
+            reverse("appointments:list"), {"date": self.today.isoformat()}
+        )
+        self.assertEqual(day_resp.status_code, 200)
+        self.assertContains(day_resp, "En soins")
+        self.assertContains(day_resp, "Attente de paiement")
+        self.assertContains(day_resp, "Géré depuis le tableau de bord", count=2)
+        self.assertNotContains(day_resp, f'<option value="IN_TREATMENT"')
+        self.assertNotContains(day_resp, f'<option value="AWAITING_PAYMENT"')
+        self.assertNotContains(
+            day_resp, reverse("appointments:edit", args=[in_tx.pk])
+        )
+        self.assertNotContains(
+            day_resp, reverse("appointments:edit", args=[awaiting.pk])
+        )
+
+        # Vue semaine : bouton Modifier masqué pour les RDV verrouillés
+        week_resp = self.client.get(
+            reverse("appointments:list"),
+            {"view": "week", "date": self.today.isoformat()},
+        )
+        self.assertEqual(week_resp.status_code, 200)
+        self.assertNotContains(
+            week_resp, reverse("appointments:edit", args=[in_tx.pk])
+        )
+        self.assertNotContains(
+            week_resp, reverse("appointments:edit", args=[awaiting.pk])
+        )
+
+        # Refus de choisir IN_TREATMENT / AWAITING_PAYMENT via agenda
+        for target in (
+            Appointment.Status.IN_TREATMENT,
+            Appointment.Status.AWAITING_PAYMENT,
+        ):
+            resp = self.client.post(
+                reverse("appointments:status", args=[scheduled.pk]),
+                {"status": target},
+                follow=True,
+            )
+            self.assertContains(resp, escape(AGENDA_FORBIDDEN_TARGET_STATUS_MESSAGE))
+            scheduled.refresh_from_db()
+            self.assertEqual(scheduled.status, Appointment.Status.SCHEDULED)
+
+        # Refus de quitter IN_TREATMENT / AWAITING_PAYMENT via agenda (HTTP et service)
+        for locked_appt in (in_tx, awaiting):
+            original_status = locked_appt.status
+            resp = self.client.post(
+                reverse("appointments:status", args=[locked_appt.pk]),
+                {"status": Appointment.Status.DONE},
+                follow=True,
+            )
+            self.assertContains(resp, escape(AGENDA_LOCKED_STATUS_MESSAGE))
+            locked_appt.refresh_from_db()
+            self.assertEqual(locked_appt.status, original_status)
+
+            with self.assertRaises(ValidationError):
+                update_appointment_status(
+                    locked_appt, Appointment.Status.DONE, self.secretary
+                )
+
+            # Modification GET et POST refusée
+            edit_url = reverse("appointments:edit", args=[locked_appt.pk])
+            get_edit = self.client.get(edit_url, follow=True)
+            self.assertContains(get_edit, escape(AGENDA_LOCKED_EDIT_MESSAGE))
+            post_edit = self.client.post(
+                edit_url,
+                {
+                    "patient": self.patient_allergy.pk,
+                    "dentist": self.dentist_a.pk,
+                    "start": timezone.localtime(locked_appt.start, self.tz).strftime(
+                        "%Y-%m-%dT%H:%M"
+                    ),
+                    "duration": 30,
+                    "reason": "Modification interdite",
+                },
+                follow=True,
+            )
+            self.assertContains(post_edit, escape(AGENDA_LOCKED_EDIT_MESSAGE))
+            locked_appt.refresh_from_db()
+            self.assertNotEqual(locked_appt.reason, "Modification interdite")
+
+    def test_dashboard_secretary_and_dentist_content_and_privacy(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        # Ancien RDV resté IN_TREATMENT (affiché) et ancien DONE (masqué)
+        stuck_in_tx = self._make_today_appt(
+            dentist=self.dentist_a,
+            patient=self.patient_allergy,
+            hour=9,
+            day_offset=-1,
+            status=Appointment.Status.IN_TREATMENT,
+            reason="Soin hier",
+        )
+        self._make_today_appt(
+            dentist=self.dentist_a,
+            patient=self.patient_two,
+            hour=11,
+            day_offset=-1,
+            status=Appointment.Status.DONE,
+            reason="Terminé hier",
+        )
+        # RDV du jour
+        self._make_today_appt(
+            dentist=self.dentist_a,
+            patient=self.patient_two,
+            hour=10,
+            status=Appointment.Status.ARRIVED,
+            reason="En attente A",
+        )
+        awaiting_archived = self._make_today_appt(
+            dentist=self.dentist_b,
+            patient=self.archived_patient,
+            hour=11,
+            status=Appointment.Status.AWAITING_PAYMENT,
+            reason="Clôture archivé",
+        )
+
+        # Vue secrétaire
+        self.client.force_login(self.secretary)
+        with CaptureQueriesContext(connection) as sec_ctx:
+            sec_resp = self.client.get(self.dashboard_url)
+        self.assertEqual(sec_resp.status_code, 200)
+        sec_html = sec_resp.content.decode("utf-8")
+        sec_sql = " ".join(q["sql"] for q in sec_ctx.captured_queries).lower()
+
+        self.assertIn("Encaissé aujourd'hui", sec_html)
+        self.assertIn("2000,00 DA", sec_html)  # 1500 + 500 (paiement annulé 900 exclu)
+        self.assertIn("daily_summary", sec_resp.context)
+        self.assertIn(
+            f'{reverse("patients:detail", args=[self.patient_allergy.pk])}?from=dashboard',
+            sec_html,
+        )
+        self.assertIn(
+            f'{reverse("patients:detail", args=[self.patient_two.pk])}?from=dashboard',
+            sec_html,
+        )
+        self.assertIn("Soin hier", sec_html)
+        self.assertNotIn("Terminé hier", sec_html)
+        self.assertIn("2500,00 DA", sec_html)  # reste dû Mansouri : 4000 - 1500
+        self.assertIn("Avance 500,00 DA", sec_html)  # Boudiaf
+        self.assertIn("0,00 DA", sec_html)  # archivé sans acte ni paiement
+        self.assertIn("Remettre en attente", sec_html)
+        self.assertIn("Clôturer", sec_html)
+        self.assertIn("(archivé)", sec_html)
+        self.assertNotIn(
+            reverse("payments:create", args=[self.archived_patient.pk]), sec_html
+        )
+        # Aucune donnée sensible/clinique dans SQL ni HTML pour la secrétaire
+        self.assertNotIn("clinical_note", sec_sql)
+        self.assertNotIn("allergies", sec_sql)
+        self.assertNotIn("medical_history", sec_sql)
+        self.assertNotIn("NOTE_CLINIQUE_DASHBOARD_SECRET", sec_html)
+        self.assertNotIn("Allergie pénicilline", sec_html)
+        self.assertNotIn("ANTECEDENT_SECRET_WF", sec_html)
+
+        # Vue dentiste A : patient en cours avec allergies en alerte + file d'attente
+        self.client.force_login(self.dentist_a)
+        with CaptureQueriesContext(connection) as dent_ctx:
+            dent_resp = self.client.get(self.dashboard_url)
+        self.assertEqual(dent_resp.status_code, 200)
+        dent_html = dent_resp.content.decode("utf-8")
+        dent_sql = " ".join(q["sql"] for q in dent_ctx.captured_queries).lower()
+
+        # Montant encaissé absent du contexte, du HTML et du SQL pour le dentiste
+        self.assertNotIn("daily_summary", dent_resp.context)
+        self.assertNotIn("Encaissé aujourd'hui", dent_html)
+        self.assertNotIn("2000,00 DA", dent_html)
+        self.assertNotIn("payments_payment", dent_sql)
+        self.assertIn("Allergie pénicilline", dent_html)
+        self.assertIn("alert-danger", dent_html)
+        self.assertIn("Soin hier", dent_html)
+        self.assertIn("Saisir un acte", dent_html)
+        self.assertIn("Terminer la séance", dent_html)
+        self.assertIn(
+            f'{reverse("care:create", args=[self.patient_allergy.pk])}?from=dashboard',
+            dent_html,
+        )
+        self.assertIn(
+            f'{reverse("patients:detail", args=[self.patient_allergy.pk])}?from=dashboard',
+            dent_html,
+        )
+        self.assertIn(
+            f'{reverse("patients:detail", args=[self.patient_two.pk])}?from=dashboard',
+            dent_html,
+        )
+        self.assertIn("En attente A", dent_html)
+        self.assertNotIn("Clôture archivé", dent_html)  # appartient au dentiste B
+        self.assertNotIn("Terminé hier", dent_html)
+        # Pas de note clinique ni d'antécédents sur le tableau de bord
+        self.assertNotIn("clinical_note", dent_sql)
+        self.assertNotIn("medical_history", dent_sql)
+        self.assertNotIn("NOTE_CLINIQUE_DASHBOARD_SECRET", dent_html)
+        self.assertNotIn("ANTECEDENT_SECRET_WF", dent_html)
+        # Nombre constant/faible de requêtes (aucun lazy loading N+1 sur les rendez-vous)
+        self.assertLessEqual(len(dent_ctx.captured_queries), 12)
+        self.assertLessEqual(len(sec_ctx.captured_queries), 12)
+        # Vérifie que stuck_in_tx et awaiting_archived existent bien
+        self.assertEqual(stuck_in_tx.status, Appointment.Status.IN_TREATMENT)
+        self.assertEqual(awaiting_archived.status, Appointment.Status.AWAITING_PAYMENT)
+
+    def test_secretary_dashboard_encaisser_link_has_from_dashboard(self):
+        self._make_today_appt(
+            dentist=self.dentist_a,
+            patient=self.patient_allergy,
+            hour=14,
+            status=Appointment.Status.AWAITING_PAYMENT,
+            reason="Encaissement test",
+        )
+        self.client.force_login(self.secretary)
+        resp = self.client.get(self.dashboard_url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(
+            resp,
+            f'href="{reverse("payments:create", args=[self.patient_allergy.pk])}?from=dashboard"',
+        )
+
+    def test_appointment_create_from_dashboard_preserves_and_returns_to_patient(self):
+        self.client.force_login(self.secretary)
+        detail_url = reverse("patients:detail", args=[self.patient_two.pk])
+        create_url = f"{reverse('appointments:create')}?patient={self.patient_two.pk}&from=dashboard"
+
+        # GET : champ caché et lien Annuler vers la fiche avec ?from=dashboard
+        get_resp = self.client.get(create_url)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, '<input type="hidden" name="from" value="dashboard">')
+        self.assertContains(get_resp, f'href="{detail_url}?from=dashboard"')
+
+        # Erreur de validation : from=dashboard conservé
+        err_resp = self.client.post(
+            reverse("appointments:create"),
+            {
+                "from": "dashboard",
+                "patient": self.patient_two.pk,
+                "dentist": "",
+                "start": "",
+                "duration": 30,
+                "reason": "Incomplet",
+            },
+        )
+        self.assertEqual(err_resp.status_code, 200)
+        self.assertContains(err_resp, '<input type="hidden" name="from" value="dashboard">')
+        self.assertContains(err_resp, f'href="{detail_url}?from=dashboard"')
+
+        # Création réussie : retour fiche avec ?from=dashboard (et non agenda)
+        future_start = (self.today + timedelta(days=3)).isoformat() + "T10:00"
+        ok_resp = self.client.post(
+            reverse("appointments:create"),
+            {
+                "from": "dashboard",
+                "patient": self.patient_two.pk,
+                "dentist": self.dentist_a.pk,
+                "start": future_start,
+                "duration": 30,
+                "reason": "RDV depuis fiche dashboard",
+            },
+        )
+        self.assertRedirects(ok_resp, f"{detail_url}?from=dashboard")
+
+        # Sans paramètre : retour agenda inchangé
+        future_start_2 = (self.today + timedelta(days=3)).isoformat() + "T11:00"
+        default_resp = self.client.post(
+            reverse("appointments:create"),
+            {
+                "patient": self.patient_two.pk,
+                "dentist": self.dentist_a.pk,
+                "start": future_start_2,
+                "duration": 30,
+                "reason": "RDV normal",
+            },
+        )
+        expected_day = (self.today + timedelta(days=3)).isoformat()
+        self.assertRedirects(
+            default_resp,
+            f"{reverse('appointments:list')}?date={expected_day}",
+        )
+
+        # Valeur from inconnue / URL externe : ignorée, retour agenda
+        for bad_from in ("DASHBOARD", "other", "https://evil.example"):
+            with self.subTest(bad_from=bad_from):
+                bad_get = self.client.get(
+                    f"{reverse('appointments:create')}?patient={self.patient_two.pk}&from={bad_from}"
+                )
+                self.assertEqual(bad_get.status_code, 200)
+                self.assertNotContains(bad_get, 'name="from"')
+                self.assertContains(bad_get, f'href="{reverse("appointments:list")}"')

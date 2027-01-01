@@ -6,6 +6,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from accounts.decorators import role_required
 from accounts.models import User
 from patients.models import Patient
+from patients.services import is_from_dashboard, redirect_to_patient_detail
 
 from .forms import CancelActForm, PerformedActForm
 from .models import PerformedAct
@@ -16,6 +17,7 @@ from .services import cancel_performed_act, create_performed_act
 @require_http_methods(["GET", "POST"])
 def act_create(request, patient_id):
     patient = get_object_or_404(Patient, pk=patient_id, is_archived=False)
+    from_dashboard = is_from_dashboard(request)
 
     if request.method == "POST":
         form = PerformedActForm(request.POST)
@@ -37,14 +39,14 @@ def act_create(request, patient_id):
                     request,
                     f"L'acte {act.act_type.label} a été enregistré.",
                 )
-                return redirect("patients:detail", pk=patient.pk)
+                return redirect_to_patient_detail(patient.pk, from_dashboard)
     else:
         form = PerformedActForm()
 
     return render(
         request,
         "care/act_form.html",
-        {"form": form, "patient": patient},
+        {"form": form, "patient": patient, "from_dashboard": from_dashboard},
     )
 
 
@@ -56,13 +58,14 @@ def act_cancel(request, pk):
         pk=pk,
         patient__is_archived=False,
     )
+    from_dashboard = is_from_dashboard(request)
     form = CancelActForm(request.POST)
     if not form.is_valid():
         error_text = " ".join(
             error for errors in form.errors.values() for error in errors
         )
         messages.error(request, error_text)
-        return redirect("patients:detail", pk=act.patient_id)
+        return redirect_to_patient_detail(act.patient_id, from_dashboard)
 
     try:
         cancel_performed_act(
@@ -75,4 +78,4 @@ def act_cancel(request, pk):
     else:
         messages.success(request, f"L'acte {act.act_type.label} a été annulé.")
 
-    return redirect("patients:detail", pk=act.patient_id)
+    return redirect_to_patient_detail(act.patient_id, from_dashboard)

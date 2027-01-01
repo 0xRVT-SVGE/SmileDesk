@@ -230,6 +230,61 @@ def balance(patient) -> Decimal:
     return (acts_total - payments_total).quantize(ZERO_AMOUNT)
 
 
+def get_patient_balances(patient_ids) -> dict[int, Decimal]:
+    """Calcule le solde (actes - paiements non annulés) de plusieurs patients.
+
+    Utilise deux agrégations séparées (sans produit cartésien actes × paiements)
+    et un nombre constant de requêtes, sans charger de champ clinique.
+    """
+    unique_ids = list({pid for pid in patient_ids if pid is not None})
+    if not unique_ids:
+        return {}
+
+    aggregate_field = DecimalField(max_digits=12, decimal_places=2)
+    acts_rows = (
+        PerformedAct.objects.filter(
+            patient_id__in=unique_ids,
+            cancelled_at__isnull=True,
+        )
+        .values("patient_id")
+        .annotate(
+            total=Coalesce(
+                Sum("price"), Value(ZERO_AMOUNT), output_field=aggregate_field
+            )
+        )
+        .values_list("patient_id", "total")
+    )
+    acts_by_patient = {
+        patient_id: total.quantize(ZERO_AMOUNT) for patient_id, total in acts_rows
+    }
+
+    payments_rows = (
+        Payment.objects.filter(
+            patient_id__in=unique_ids,
+            cancelled_at__isnull=True,
+        )
+        .values("patient_id")
+        .annotate(
+            total=Coalesce(
+                Sum("amount"), Value(ZERO_AMOUNT), output_field=aggregate_field
+            )
+        )
+        .values_list("patient_id", "total")
+    )
+    payments_by_patient = {
+        patient_id: total.quantize(ZERO_AMOUNT)
+        for patient_id, total in payments_rows
+    }
+
+    return {
+        patient_id: (
+            acts_by_patient.get(patient_id, ZERO_AMOUNT)
+            - payments_by_patient.get(patient_id, ZERO_AMOUNT)
+        ).quantize(ZERO_AMOUNT)
+        for patient_id in unique_ids
+    }
+
+
 def get_payment_receipt_data(payment_id: int) -> dict | None:
     """Retourne un paiement (patient non archivé) et son solde actuel, sans champ clinique."""
     payment = (

@@ -10,6 +10,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from accounts.decorators import role_required
 from accounts.models import User
 from patients.models import Patient
+from patients.services import is_from_dashboard, redirect_to_patient_detail
 
 from .forms import CancelPaymentForm, PaymentForm
 from .models import Payment
@@ -62,6 +63,7 @@ def payment_summary(request):
 @require_http_methods(["GET", "POST"])
 def payment_create(request, patient_id):
     patient = get_object_or_404(Patient, pk=patient_id, is_archived=False)
+    from_dashboard = is_from_dashboard(request)
 
     if request.method == "POST":
         form = PaymentForm(request.POST)
@@ -80,14 +82,14 @@ def payment_create(request, patient_id):
                     request,
                     f"Le paiement de {payment.amount} DA a été enregistré.",
                 )
-                return redirect("patients:detail", pk=patient.pk)
+                return redirect_to_patient_detail(patient.pk, from_dashboard)
     else:
         form = PaymentForm()
 
     return render(
         request,
         "payments/payment_form.html",
-        {"form": form, "patient": patient},
+        {"form": form, "patient": patient, "from_dashboard": from_dashboard},
     )
 
 
@@ -108,13 +110,14 @@ def payment_cancel(request, pk):
         pk=pk,
         patient__is_archived=False,
     )
+    from_dashboard = is_from_dashboard(request)
     form = CancelPaymentForm(request.POST)
     if not form.is_valid():
         error_text = " ".join(
             error for errors in form.errors.values() for error in errors
         )
         messages.error(request, error_text)
-        return redirect("patients:detail", pk=payment.patient_id)
+        return redirect_to_patient_detail(payment.patient_id, from_dashboard)
 
     try:
         cancel_payment(
@@ -130,4 +133,4 @@ def payment_cancel(request, pk):
             f"Le paiement de {payment.amount} DA a été annulé.",
         )
 
-    return redirect("patients:detail", pk=payment.patient_id)
+    return redirect_to_patient_detail(payment.patient_id, from_dashboard)

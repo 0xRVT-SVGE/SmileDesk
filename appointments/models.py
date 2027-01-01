@@ -22,6 +22,8 @@ class Appointment(models.Model):
     class Status(models.TextChoices):
         SCHEDULED = "SCHEDULED", "Planifié"
         ARRIVED = "ARRIVED", "Arrivé"
+        IN_TREATMENT = "IN_TREATMENT", "En soins"
+        AWAITING_PAYMENT = "AWAITING_PAYMENT", "Attente de paiement"
         DONE = "DONE", "Terminé"
         ABSENT = "ABSENT", "Absent"
         CANCELLED = "CANCELLED", "Annulé"
@@ -78,6 +80,11 @@ class Appointment(models.Model):
                     ("dentist", RangeOperators.EQUAL),
                 ],
                 condition=~Q(status="CANCELLED"),
+            ),
+            models.UniqueConstraint(
+                fields=["dentist"],
+                condition=Q(status="IN_TREATMENT"),
+                name="appointment_one_in_treatment_per_dentist",
             ),
         ]
 

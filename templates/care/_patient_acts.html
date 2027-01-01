@@ -2,7 +2,7 @@
     <div class="card-header d-flex justify-content-between align-items-center">
         <h2 class="h5 mb-0">Actes réalisés</h2>
         {% if can_manage_acts %}
-            <a href="{% url 'care:create' patient.pk %}" class="btn btn-primary btn-sm">
+            <a href="{% url 'care:create' patient.pk %}{% if from_dashboard %}?from=dashboard{% endif %}" class="btn btn-primary btn-sm">
                 Nouvel acte
             </a>
         {% endif %}
@@ -85,6 +85,9 @@
                                 <div class="modal-content">
                                     <form method="post" action="{% url 'care:cancel' act.id %}">
                                         {% csrf_token %}
+                                        {% if from_dashboard %}
+                                            <input type="hidden" name="from" value="dashboard">
+                                        {% endif %}
                                         <div class="modal-header">
                                             <h3 class="modal-title fs-5" id="cancelActModalLabel-{{ act.id }}">
                                                 Annuler l'acte : {{ act.act_type_label }}

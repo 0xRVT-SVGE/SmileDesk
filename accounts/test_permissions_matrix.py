@@ -162,10 +162,12 @@ class PermissionsMatrixTests(TestCase):
             "patients:edit",
             "patients:archive",
             "patients:unarchive",
+            "dashboard",
             "appointments:list",
             "appointments:create",
             "appointments:edit",
             "appointments:status",
+            "appointments:transition",
             "care:create",
             "care:cancel",
             "payments:create",
@@ -366,11 +368,13 @@ class PermissionsMatrixTests(TestCase):
             (reverse("patients:edit", args=[self.patient.pk]), 200, 200, 403),
             (reverse("patients:archive", args=[self.patient.pk]), 405, 405, 403),
             (reverse("patients:unarchive", args=[self.archived_patient.pk]), 405, 405, 403),
+            (reverse("dashboard"), 200, 200, 403),
             (reverse("appointments:list"), 200, 200, 403),
             (f"{reverse('appointments:list')}?view=week", 200, 200, 403),
             (reverse("appointments:create"), 200, 200, 403),
             (reverse("appointments:edit", args=[self.appointment.pk]), 200, 200, 403),
             (reverse("appointments:status", args=[self.appointment.pk]), 405, 405, 403),
+            (reverse("appointments:transition", args=[self.appointment.pk]), 405, 405, 403),
             (reverse("care:create", args=[self.patient.pk]), 200, 403, 403),
             (reverse("care:cancel", args=[self.act.pk]), 405, 403, 403),
             (reverse("payments:create", args=[self.patient.pk]), 200, 200, 403),
@@ -463,6 +467,11 @@ class PermissionsMatrixTests(TestCase):
                 reverse("appointments:status", args=[self.appointment.pk]),
                 {"status": Appointment.Status.DONE},
                 ("anonymous", "tech_admin"),
+            ),
+            (
+                reverse("appointments:transition", args=[self.appointment.pk]),
+                {"status": Appointment.Status.ARRIVED},
+                ("anonymous", "dentist", "tech_admin"),
             ),
             (
                 reverse("care:create", args=[self.patient.pk]),
@@ -691,6 +700,7 @@ class PermissionsMatrixTests(TestCase):
             reverse("accounts:login"),
             reverse("accounts:password_change"),
             reverse("accounts:home"),
+            reverse("dashboard"),
             reverse("appointments:list"),
             f"{reverse('appointments:list')}?view=week",
             reverse("appointments:create"),
@@ -711,6 +721,7 @@ class PermissionsMatrixTests(TestCase):
         ]
 
         detail_url = reverse("patients:detail", args=[self.patient.pk])
+        dashboard_url = reverse("dashboard")
         for url in pages_to_check:
             with self.subTest(url=url):
                 if url == detail_url:
@@ -720,6 +731,12 @@ class PermissionsMatrixTests(TestCase):
                     self.assertNotIn("clinical_note", sql_text)
                     for act_row in response.context["acts"]:
                         self.assertNotIn("clinical_note", act_row)
+                elif url == dashboard_url:
+                    with CaptureQueriesContext(connection) as ctx:
+                        response = self.client.get(url, follow=True)
+                    sql_text = " ".join(q["sql"] for q in ctx.captured_queries).lower()
+                    self.assertNotIn("clinical_note", sql_text)
+                    self.assertNotIn("allergies", sql_text)
                 else:
                     response = self.client.get(url, follow=True)
 

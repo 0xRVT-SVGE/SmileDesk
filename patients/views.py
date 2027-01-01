@@ -16,6 +16,7 @@ from .services import (
     create_patient,
     get_archived_patients,
     get_patient_form_class,
+    is_from_dashboard,
     search_patients,
     unarchive_patient,
     update_patient,
@@ -56,11 +57,13 @@ def patient_detail(request, pk):
     upcoming_appointments = list(get_upcoming_patient_appointments(patient))
     payments = get_patient_payments(patient)
     patient_balance = balance(patient)
+    from_dashboard = is_from_dashboard(request)
     return render(
         request,
         "patients/patient_detail.html",
         {
             "patient": patient,
+            "from_dashboard": from_dashboard,
             "upcoming_appointments": upcoming_appointments,
             "acts": acts,
             "show_clinical_notes": show_clinical_notes,
