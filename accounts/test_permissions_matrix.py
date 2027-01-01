@@ -82,6 +82,14 @@ class PermissionsMatrixTests(TestCase):
             allergies=ALLERGY_SENTINEL,
             medical_history=HISTORY_SENTINEL,
         )
+        cls.archived_patient = Patient.objects.create(
+            last_name="ArchiveMatrice",
+            first_name="Lina",
+            phone="0770112233",
+            allergies=ALLERGY_SENTINEL,
+            medical_history=HISTORY_SENTINEL,
+            is_archived=True,
+        )
         cls.act_type = ActType.objects.create(
             label="Détartrage matrice",
             default_price=Decimal("4000.00"),
@@ -148,10 +156,12 @@ class PermissionsMatrixTests(TestCase):
             "accounts:password_change",
             "accounts:home",
             "patients:list",
+            "patients:archived",
             "patients:create",
             "patients:detail",
             "patients:edit",
             "patients:archive",
+            "patients:unarchive",
             "appointments:list",
             "appointments:create",
             "appointments:edit",
@@ -350,10 +360,12 @@ class PermissionsMatrixTests(TestCase):
         cases = [
             # (url, dentist_code, secretary_code, tech_admin_code)
             (reverse("patients:list"), 200, 200, 403),
+            (reverse("patients:archived"), 200, 200, 403),
             (reverse("patients:create"), 200, 200, 403),
             (reverse("patients:detail", args=[self.patient.pk]), 200, 200, 403),
             (reverse("patients:edit", args=[self.patient.pk]), 200, 200, 403),
             (reverse("patients:archive", args=[self.patient.pk]), 405, 405, 403),
+            (reverse("patients:unarchive", args=[self.archived_patient.pk]), 405, 405, 403),
             (reverse("appointments:list"), 200, 200, 403),
             (f"{reverse('appointments:list')}?view=week", 200, 200, 403),
             (reverse("appointments:create"), 200, 200, 403),
@@ -429,6 +441,11 @@ class PermissionsMatrixTests(TestCase):
             ),
             (
                 reverse("patients:archive", args=[self.patient.pk]),
+                {},
+                ("anonymous", "tech_admin"),
+            ),
+            (
+                reverse("patients:unarchive", args=[self.archived_patient.pk]),
                 {},
                 ("anonymous", "tech_admin"),
             ),
@@ -650,13 +667,22 @@ class PermissionsMatrixTests(TestCase):
         new_appt.refresh_from_db()
         self.assertEqual(new_appt.status, Appointment.Status.ARRIVED)
 
-        # Archivage patient
+        # Archivage puis désarchivage patient
         archive_resp = self.client.post(
             reverse("patients:archive", args=[self.patient.pk])
         )
         self._assert_redirects_to(archive_resp, reverse("patients:list"))
         self.patient.refresh_from_db()
         self.assertTrue(self.patient.is_archived)
+
+        unarchive_resp = self.client.post(
+            reverse("patients:unarchive", args=[self.patient.pk])
+        )
+        self._assert_redirects_to(
+            unarchive_resp, reverse("patients:detail", args=[self.patient.pk])
+        )
+        self.patient.refresh_from_db()
+        self.assertFalse(self.patient.is_archived)
 
     def test_secretary_never_sees_clinical_note_on_any_page(self):
         self._login("secretary")
@@ -670,6 +696,7 @@ class PermissionsMatrixTests(TestCase):
             reverse("appointments:create"),
             reverse("appointments:edit", args=[self.appointment.pk]),
             reverse("patients:list"),
+            reverse("patients:archived"),
             f"{reverse('patients:list')}?q={self.patient.last_name}",
             reverse("patients:create"),
             reverse("patients:detail", args=[self.patient.pk]),
@@ -724,6 +751,10 @@ class PermissionsMatrixTests(TestCase):
             ),
             (
                 reverse("patients:archive", args=[self.patient.pk]),
+                {},
+            ),
+            (
+                reverse("patients:unarchive", args=[self.patient.pk]),
                 {},
             ),
         ]

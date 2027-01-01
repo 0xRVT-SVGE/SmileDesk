@@ -7,6 +7,7 @@ class AuditLog(models.Model):
         PATIENT_CREATED = "PATIENT_CREATED", "Patient créé"
         PATIENT_UPDATED = "PATIENT_UPDATED", "Patient modifié"
         PATIENT_ARCHIVED = "PATIENT_ARCHIVED", "Patient archivé"
+        PATIENT_UNARCHIVED = "PATIENT_UNARCHIVED", "Patient désarchivé"
         ACT_CREATED = "ACT_CREATED", "Acte créé"
         ACT_CANCELLED = "ACT_CANCELLED", "Acte annulé"
         PAYMENT_CREATED = "PAYMENT_CREATED", "Paiement créé"

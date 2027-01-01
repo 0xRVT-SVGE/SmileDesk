@@ -3,11 +3,16 @@
 {% block title %}Patients — SmileDesk{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <h1 class="h3 mb-0">Patients</h1>
-    <a href="{% url 'patients:create' %}" class="btn btn-primary">
-        Nouveau patient
-    </a>
+    <div class="d-flex gap-2">
+        <a href="{% url 'patients:archived' %}" class="btn btn-outline-secondary">
+            Patients archivés
+        </a>
+        <a href="{% url 'patients:create' %}" class="btn btn-primary">
+            Nouveau patient
+        </a>
+    </div>
 </div>
 
 <form method="get" class="row g-2 mb-4" role="search">

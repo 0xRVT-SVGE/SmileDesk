@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}Patients archivés — SmileDesk{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <a href="{% url 'patients:list' %}" class="text-decoration-none small">
+            &larr; Retour à la liste des patients
+        </a>
+        <h1 class="h3 mb-0 mt-1">Patients archivés</h1>
+    </div>
+</div>
+
+{% if patients %}
+    <div class="table-responsive">
+        <table class="table table-striped table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Nom</th>
+                    <th>Prénom</th>
+                    <th>Téléphone</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for patient in patients %}
+                    <tr>
+                        <td class="fw-semibold">{{ patient.last_name }}</td>
+                        <td>{{ patient.first_name }}</td>
+                        <td>{{ patient.phone }}</td>
+                        <td class="text-end text-nowrap">
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-success"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#unarchivePatientModal-{{ patient.pk }}">
+                                Désarchiver
+                            </button>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% for patient in patients %}
+        <div class="modal fade"
+             id="unarchivePatientModal-{{ patient.pk }}"
+             tabindex="-1"
+             aria-labelledby="unarchivePatientModalLabel-{{ patient.pk }}"
+             aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 class="modal-title fs-5" id="unarchivePatientModalLabel-{{ patient.pk }}">
+                            Confirmer le désarchivage
+                        </h2>
+                        <button type="button"
+                                class="btn-close"
+                                data-bs-dismiss="modal"
+                                aria-label="Fermer"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="mb-0">
+                            Voulez-vous désarchiver le patient
+                            <strong>{{ patient.last_name }} {{ patient.first_name }}</strong> ?
+                            Sa fiche redeviendra accessible dans la liste des patients actifs.
+                        </p>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button"
+                                class="btn btn-outline-secondary"
+                                data-bs-dismiss="modal">
+                            Annuler
+                        </button>
+                        <form method="post"
+                              action="{% url 'patients:unarchive' patient.pk %}"
+                              class="d-inline">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-success">
+                                Confirmer le désarchivage
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    {% endfor %}
+{% else %}
+    <div class="alert alert-info mb-0">
+        Aucun patient archivé.
+    </div>
+{% endif %}
+{% endblock %}
