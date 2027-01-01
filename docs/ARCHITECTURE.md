@@ -55,7 +55,7 @@ Couches : `models.py` (données), `forms.py` (validation), `services.py` (règle
 - Dates de naissance, de consentement et d'acte : jamais dans le futur.
 - `amount > 0`. Modes : espèces, carte (CIB/Edahabia), autre. `paid_at` : date de saisie.
 - Reste dû = actes non annulés - paiements non annulés. Négatif = avance.
-- Patient archivé : fiche, actes et paiements en 404 ; ses RDV restent dans l'agenda, sans lien.
+- Patient archivé : fiche, actes et paiements en 404 tant qu'il est archivé ; ses RDV restent dans l'agenda, sans lien. Il peut être désarchivé depuis `/patients/archived/`.
 
 ## Contrat des pages (remplace le contrat API)
 D = dentiste, S = secrétaire.
@@ -67,9 +67,11 @@ D = dentiste, S = secrétaire.
 | `/password/` | GET, POST | connectés | old_password, new_password1, new_password2 |
 | `/` | GET | connectés | D, S : agenda ; compte technique : `/admin/` ; sinon 403 |
 | `/patients/` | GET | D, S | `q` |
+| `/patients/archived/` | GET | D, S | nom, prénom, téléphone (aucune donnée médicale) |
 | `/patients/new/`, `/patients/<id>/edit/` | GET, POST | D, S | fiche ; allergies et antécédents : D seul |
-| `/patients/<id>/` | GET | D, S | notes cliniques : D seul |
+| `/patients/<id>/` | GET | D, S | notes cliniques : D seul (404 si archivé) |
 | `/patients/<id>/archive/` | POST | D, S | |
+| `/patients/<id>/unarchive/` | POST | D, S | 404 si inexistant ou actif |
 | `/appointments/` | GET | D, S | date, view (day/week), dentist |
 | `/appointments/new/`, `/appointments/<id>/edit/` | GET, POST | D, S | patient, dentist, start, durée, reason (`GET /appointments/new/` : `patient`, `date` optionnels) |
 | `/appointments/<id>/status/` | POST | D, S | status |
@@ -88,6 +90,6 @@ les masquer en HTML ne suffit pas.
 - Session : `SESSION_COOKIE_AGE=1800`, `SESSION_SAVE_EVERY_REQUEST=True`.
 - `.env` : SECRET_KEY, DEBUG, DB_NAME, DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, ALLOWED_HOSTS.
 - En développement et en démonstration locale : `DEBUG=True` (fichiers statiques servis par `runserver`).
-- `audit.services.log(user, action, obj)` enregistre les actions métier (patient créé/modifié/archivé, acte créé/annulé, paiement créé/annulé, RDV créé/modifié/statut changé) dans la même transaction, sans donnée médicale, note ni motif.
+- `audit.services.log(user, action, obj)` enregistre les actions métier (patient créé/modifié/archivé/désarchivé, acte créé/annulé, paiement créé/annulé, RDV créé/modifié/statut changé) dans la même transaction, sans donnée médicale, note ni motif.
 - Sauvegarde `pg_dump -Fc`, restauration testée avec `pg_restore` dans une base vide.
 - Blocage de connexion : après 5 échecs pour le même couple identifiant + IP, refus HTTP 429 pendant 15 minutes via le cache Django (remise à zéro après réussite).

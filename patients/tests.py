@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
 from django.db import connection
@@ -10,6 +11,7 @@ from django.utils import timezone
 
 from accounts.models import User
 from appointments.models import Appointment
+from audit.models import AuditLog
 from care.models import ActType, PerformedAct
 
 from .forms import PHONE_ERROR_MESSAGE, DentistPatientForm, PatientForm
@@ -254,6 +256,7 @@ class PatientViewsAuthTests(PatientViewsBaseTestCase):
     def _urls(self):
         return [
             reverse("patients:list"),
+            reverse("patients:archived"),
             reverse("patients:create"),
             reverse("patients:detail", args=[self.patient.pk]),
             reverse("patients:edit", args=[self.patient.pk]),
@@ -272,6 +275,7 @@ class PatientViewsAuthTests(PatientViewsBaseTestCase):
             reverse("patients:create"),
             reverse("patients:edit", args=[self.patient.pk]),
             reverse("patients:archive", args=[self.patient.pk]),
+            reverse("patients:unarchive", args=[self.archived_patient.pk]),
         ):
             with self.subTest(url=url):
                 response = self.client.post(url, {})
@@ -292,6 +296,10 @@ class PatientViewsAuthTests(PatientViewsBaseTestCase):
             reverse("patients:archive", args=[self.patient.pk])
         )
         self.assertEqual(archive_response.status_code, 403)
+        unarchive_response = self.client.post(
+            reverse("patients:unarchive", args=[self.archived_patient.pk])
+        )
+        self.assertEqual(unarchive_response.status_code, 403)
 
     def test_user_without_role_gets_403(self):
         self.client.force_login(self.plain_user)
@@ -303,6 +311,10 @@ class PatientViewsAuthTests(PatientViewsBaseTestCase):
             reverse("patients:archive", args=[self.patient.pk])
         )
         self.assertEqual(archive_response.status_code, 403)
+        unarchive_response = self.client.post(
+            reverse("patients:unarchive", args=[self.archived_patient.pk])
+        )
+        self.assertEqual(unarchive_response.status_code, 403)
 
     def test_post_without_csrf_is_refused(self):
         csrf_client = Client(enforce_csrf_checks=True)
@@ -318,6 +330,12 @@ class PatientViewsAuthTests(PatientViewsBaseTestCase):
         self.assertEqual(archive_response.status_code, 403)
         self.patient.refresh_from_db()
         self.assertFalse(self.patient.is_archived)
+        unarchive_response = csrf_client.post(
+            reverse("patients:unarchive", args=[self.archived_patient.pk])
+        )
+        self.assertEqual(unarchive_response.status_code, 403)
+        self.archived_patient.refresh_from_db()
+        self.assertTrue(self.archived_patient.is_archived)
 
 
 class PatientListViewTests(PatientViewsBaseTestCase):
@@ -408,6 +426,7 @@ class PatientListViewTests(PatientViewsBaseTestCase):
         self.client.force_login(self.secretary)
         for url in (
             reverse("patients:list"),
+            reverse("patients:archived"),
             reverse("patients:create"),
             reverse("patients:detail", args=[self.patient.pk]),
             reverse("patients:edit", args=[self.patient.pk]),
@@ -798,6 +817,175 @@ class PatientArchiveViewTests(PatientViewsBaseTestCase):
         url = reverse("patients:archive", args=[self.archived_patient.pk])
         response = self.client.post(url)
         self.assertEqual(response.status_code, 404)
+
+
+class PatientUnarchiveViewTests(PatientViewsBaseTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.archived_allergy = "ALLERGIE_ARCHIVEE_SECRET_111"
+        cls.archived_history = "ANTECEDENT_ARCHIVE_SECRET_222"
+        cls.archived_note = "NOTE_CLINIQUE_ARCHIVEE_SECRET_333"
+        cls.archived_patient.birth_date = date(1988, 3, 21)
+        cls.archived_patient.consent_date = date(2026, 11, 15)
+        cls.archived_patient.allergies = cls.archived_allergy
+        cls.archived_patient.medical_history = cls.archived_history
+        cls.archived_patient.save(
+            update_fields=[
+                "birth_date",
+                "consent_date",
+                "allergies",
+                "medical_history",
+            ]
+        )
+        cls.act_type = ActType.objects.create(
+            label="Consultation archivée",
+            default_price=Decimal("2000.00"),
+        )
+        PerformedAct.objects.create(
+            patient=cls.archived_patient,
+            dentist=cls.dentist,
+            act_type=cls.act_type,
+            date=date(2026, 11, 20),
+            price=Decimal("2000.00"),
+            clinical_note=cls.archived_note,
+        )
+
+    def test_active_list_links_to_archived_list(self):
+        archived_url = reverse("patients:archived")
+        for user in (self.dentist, self.secretary):
+            with self.subTest(role=user.role):
+                self.client.force_login(user)
+                response = self.client.get(reverse("patients:list"))
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, f'href="{archived_url}"')
+                self.assertContains(response, "Patients archivés")
+
+    def test_archived_list_displays_only_identity_without_medical_data_or_detail_link(
+        self,
+    ):
+        archived_url = reverse("patients:archived")
+        detail_url = reverse("patients:detail", args=[self.archived_patient.pk])
+        unarchive_url = reverse("patients:unarchive", args=[self.archived_patient.pk])
+
+        for user in (self.dentist, self.secretary):
+            with self.subTest(role=user.role):
+                self.client.force_login(user)
+                with CaptureQueriesContext(connection) as queries:
+                    response = self.client.get(archived_url)
+
+                self.assertEqual(response.status_code, 200)
+                self.assertTemplateUsed(response, "base.html")
+                self.assertTemplateUsed(
+                    response, "patients/patient_archived_list.html"
+                )
+                self.assertContains(response, self.archived_patient.last_name)
+                self.assertContains(response, self.archived_patient.first_name)
+                self.assertContains(response, self.archived_patient.phone)
+                self.assertNotContains(response, self.patient.last_name)
+                self.assertNotContains(response, self.other_patient.last_name)
+                self.assertNotContains(response, f'href="{detail_url}"')
+                self.assertContains(response, f'action="{unarchive_url}"')
+                self.assertContains(response, "Désarchiver")
+                self.assertContains(response, "Confirmer le désarchivage")
+
+                sql_text = " ".join(q["sql"] for q in queries).lower()
+                for col in (
+                    "allergies",
+                    "medical_history",
+                    "birth_date",
+                    "consent_date",
+                    "clinical_note",
+                ):
+                    self.assertNotIn(col, sql_text)
+
+                body = response.content.decode("utf-8")
+                for secret in (
+                    self.archived_allergy,
+                    self.archived_history,
+                    self.archived_note,
+                    "21/03/1988",
+                    "15/11/2026",
+                ):
+                    self.assertNotIn(secret, body)
+
+    def test_archived_list_empty_state(self):
+        Patient.objects.filter(is_archived=True).update(is_archived=False)
+        self.client.force_login(self.secretary)
+        response = self.client.get(reverse("patients:archived"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Aucun patient archivé.")
+
+    def test_get_unarchive_is_refused(self):
+        url = reverse("patients:unarchive", args=[self.archived_patient.pk])
+        for user in (self.dentist, self.secretary):
+            with self.subTest(role=user.role):
+                self.client.force_login(user)
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 405)
+                self.archived_patient.refresh_from_db()
+                self.assertTrue(self.archived_patient.is_archived)
+        self.assertEqual(AuditLog.objects.count(), 0)
+
+    def test_unarchive_nonexistent_or_active_patient_returns_404(self):
+        self.client.force_login(self.dentist)
+        resp_missing = self.client.post(reverse("patients:unarchive", args=[999999]))
+        self.assertEqual(resp_missing.status_code, 404)
+
+        resp_active = self.client.post(
+            reverse("patients:unarchive", args=[self.patient.pk])
+        )
+        self.assertEqual(resp_active.status_code, 404)
+        self.patient.refresh_from_db()
+        self.assertFalse(self.patient.is_archived)
+        self.assertEqual(AuditLog.objects.count(), 0)
+
+    def test_dentist_and_secretary_unarchive_patient_logs_and_redirects(self):
+        second_archived = Patient.objects.create(
+            last_name="ArchiveDeux",
+            first_name="Omar",
+            phone="0770333444",
+            is_archived=True,
+        )
+        cases = [
+            (self.dentist, self.archived_patient),
+            (self.secretary, second_archived),
+        ]
+        for user, target in cases:
+            with self.subTest(role=user.role):
+                self.client.force_login(user)
+                detail_url = reverse("patients:detail", args=[target.pk])
+                # Invariant : fiche en 404 tant que le patient est archivé
+                self.assertEqual(self.client.get(detail_url).status_code, 404)
+
+                response = self.client.post(
+                    reverse("patients:unarchive", args=[target.pk]),
+                    follow=True,
+                )
+                self.assertRedirects(response, detail_url)
+                self.assertContains(response, f"Le patient {target} a été désarchivé.")
+
+                target.refresh_from_db()
+                self.assertFalse(target.is_archived)
+
+                entry = AuditLog.objects.get(
+                    action=AuditLog.Action.PATIENT_UNARCHIVED,
+                    object_type=AuditLog.ObjectType.PATIENT,
+                    object_id=target.pk,
+                )
+                self.assertEqual(entry.user, user)
+
+    def test_unarchive_rolls_back_if_audit_log_fails(self):
+        self.client.force_login(self.dentist)
+        with patch("patients.services.log", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.client.post(
+                    reverse("patients:unarchive", args=[self.archived_patient.pk])
+                )
+
+        self.archived_patient.refresh_from_db()
+        self.assertTrue(self.archived_patient.is_archived)
+        self.assertEqual(AuditLog.objects.count(), 0)
 
 
 class PatientDetailAppointmentsTests(PatientViewsBaseTestCase):

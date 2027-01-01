@@ -14,8 +14,10 @@ from .models import Patient
 from .services import (
     archive_patient,
     create_patient,
+    get_archived_patients,
     get_patient_form_class,
     search_patients,
+    unarchive_patient,
     update_patient,
 )
 
@@ -29,6 +31,17 @@ def patient_list(request):
         request,
         "patients/patient_list.html",
         {"patients": patients, "q": query},
+    )
+
+
+@role_required(User.Role.DENTIST, User.Role.SECRETARY)
+@require_GET
+def patient_archived_list(request):
+    patients = get_archived_patients()
+    return render(
+        request,
+        "patients/patient_archived_list.html",
+        {"patients": patients},
     )
 
 
@@ -73,6 +86,15 @@ def patient_archive(request, pk):
     archive_patient(patient, request.user)
     messages.success(request, f"Le patient {patient} a été archivé.")
     return redirect("patients:list")
+
+
+@role_required(User.Role.DENTIST, User.Role.SECRETARY)
+@require_POST
+def patient_unarchive(request, pk):
+    patient = get_object_or_404(Patient, pk=pk, is_archived=True)
+    unarchive_patient(patient, request.user)
+    messages.success(request, f"Le patient {patient} a été désarchivé.")
+    return redirect("patients:detail", pk=patient.pk)
 
 
 @role_required(User.Role.DENTIST, User.Role.SECRETARY)

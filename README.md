@@ -177,7 +177,7 @@ En cas d'erreur, `--single-transaction` annule l'opération. Vérifiez que la ba
 
 - **Caisse** : annuler un ancien paiement modifie le total du jour où il avait été encaissé.
 - **Exécution PowerShell sous Windows** : la politique d'exécution par défaut bloque les scripts `.ps1` (utiliser `powershell -ExecutionPolicy Bypass -File ...` ou adapter la politique).
-- **Patients archivés** : pas de désarchivage dans le MVP ; un patient archivé renvoie `404` sur sa fiche, ses actes et ses paiements ; s'il lui reste une dette, elle apparaît dans la caisse mais ne peut plus être encaissée. Ses rendez-vous restent visibles dans l'agenda avec la mention « (archivé) » et sans lien vers la fiche.
+- **Patients archivés** : un patient archivé renvoie `404` sur sa fiche, ses actes et ses paiements tant qu'il n'est pas désarchivé depuis `/patients/archived/` ; s'il lui reste une dette, elle apparaît dans la caisse mais ne peut plus être encaissée tant qu'il est archivé. Ses rendez-vous restent visibles dans l'agenda avec la mention « (archivé) » et sans lien vers la fiche.
 - **Conservation des données** : aucune suppression de patient, d'acte réalisé ou de paiement (archivage ou annulation uniquement).
 - **Déploiement** : les fichiers statiques sont servis par `runserver` uniquement lorsque `DEBUG=True` ; aucune configuration de serveur WSGI ni de `collectstatic` de production n'est incluse dans le dépôt.
 - **Hors périmètre MVP** : pas de facture fiscale, pas d'odontogramme graphique, pas de rappels automatiques, pas de mode hors-ligne, pas de portail patient, pas d'arabe/RTL, pas de CNAS, pas de stock, pas de laboratoire, pas d'IA.

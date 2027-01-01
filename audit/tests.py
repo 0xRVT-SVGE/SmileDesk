@@ -168,6 +168,19 @@ class AuditIntegrationTests(TestCase):
         self.assertEqual(archived_log.object_type, AuditLog.ObjectType.PATIENT)
         self.assertEqual(archived_log.object_id, patient.pk)
 
+        self.client.force_login(self.dentist)
+        response = self.client.post(reverse("patients:unarchive", args=[patient.pk]))
+        self.assertEqual(response.status_code, 302)
+        unarchived_log = AuditLog.objects.filter(
+            action=AuditLog.Action.PATIENT_UNARCHIVED
+        ).get()
+        self.assertEqual(unarchived_log.user, self.dentist)
+        self.assertEqual(unarchived_log.object_type, AuditLog.ObjectType.PATIENT)
+        self.assertEqual(unarchived_log.object_id, patient.pk)
+        _assert_no_sensitive_data(
+            self, unarchived_log, [secret_allergy, secret_history]
+        )
+
     def test_act_lifecycle_logs_without_notes_or_cancel_reason(self):
         patient = Patient.objects.create(
             last_name="Boudiaf",

@@ -22,6 +22,13 @@ def search_patients(query: str = "") -> QuerySet[Patient]:
     return queryset
 
 
+def get_archived_patients() -> QuerySet[Patient]:
+    """Retourne les patients archivés avec uniquement nom, prénom et téléphone."""
+    return Patient.objects.filter(is_archived=True).only(
+        "id", "last_name", "first_name", "phone"
+    )
+
+
 def get_patient_form_class(user) -> type[PatientForm]:
     """Sélectionne le formulaire patient selon le rôle de l'utilisateur."""
     if getattr(user, "role", "") == User.Role.DENTIST:
@@ -51,4 +58,13 @@ def archive_patient(patient: Patient, user: User) -> Patient:
         patient.is_archived = True
         patient.save(update_fields=["is_archived"])
         log(user, AuditLog.Action.PATIENT_ARCHIVED, patient)
+        return patient
+
+
+def unarchive_patient(patient: Patient, user: User) -> Patient:
+    """Désarchive un patient et journalise l'opération."""
+    with transaction.atomic():
+        patient.is_archived = False
+        patient.save(update_fields=["is_archived"])
+        log(user, AuditLog.Action.PATIENT_UNARCHIVED, patient)
         return patient
